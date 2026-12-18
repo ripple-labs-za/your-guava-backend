@@ -136,7 +136,9 @@ describe('Transactions API', () => {
       expect(res.status).toBe(200);
       expect(res.body.posType).toBe('wizard');
       expect(res.body.needsConfirmation).toBe(true);
-      expect(res.body.columnMapping).toEqual({});
+      // Only unambiguous headings in this export may be suggested, never the saved old names.
+      expect(res.body.columnMapping).toEqual({ date: 'Sale Date', time: 'Sale Time', items: 'Description', total: 'Amount' });
+      expect(res.body.mappingCreditsUsed).toBe(0);
     });
 
     it('auto-confirms a saved mapping only when it matches the current headers', async () => {

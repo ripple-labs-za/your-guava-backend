@@ -154,6 +154,14 @@ describe('error codes and request shapes', () => {
     const res = await confirm(token, staged.body.uploadId);
     expect(res.status).toBe(422);
     expect(res.body).toMatchObject({ code: 'SEVERE_PARTIAL_IMPORT', details: { errors: 12, totalRows: 20 } });
+    expect(res.body.details.rowErrors[0]).toMatchObject({ rowNumber: 2, reason: expect.any(String) });
+    const again = await confirm(token, staged.body.uploadId);
+    expect(again.status).toBe(422);
+    expect(again.body.code).toBe('SEVERE_PARTIAL_IMPORT');
+    const pending = await Upload.findById(staged.body.uploadId).lean();
+    expect(pending.status).toBe('pending_mapping');
+    const discard = await auth(request.delete(`/api/uploads/${pending._id}?stagedOnly=true`), token);
+    expect(discard.status).toBe(200);
   });
 
   it('answers 400, not 500, to a confirm or a menu action with no JSON body', async () => {

@@ -26,7 +26,24 @@ const { DEMAND_LINE_MATCH } = require('../utils/demand');
 const { canSpendCredits } = require('../middleware/rbac.middleware');
 const { activeCafeId } = require('../utils/tenancy');
 
+const { FEATURE_COSTS } = require('../services/usage.service');
 const MIN_HEADER_COUNT = 2;
+
+// Suggestions only. Exact local matches still go through owner review.
+const exactColumns = (headers) => {
+  const names = {
+    date: ['date', 'sale date', 'transaction date'], time: ['time', 'sale time', 'transaction time'],
+    items: ['items', 'item', 'description'], total: ['total', 'amount', 'total amount'],
+    receiptId: ['receipt', 'receipt id', 'receipt number'], status: ['status'],
+    paymentMethod: ['payment method'], tip: ['tip'], discount: ['discount'],
+  };
+  const result = {};
+  for (const [field, labels] of Object.entries(names)) {
+    const matches = headers.filter((h) => labels.includes(h.trim().toLowerCase()));
+    if (matches.length === 1) result[field] = matches[0];
+  }
+  return result;
+};
 const MAX_TRANSACTION_QUERY_RANGE_DAYS = 5 * 366;
 const MAX_TRANSACTION_PAGE = 10000;
 
@@ -132,6 +149,16 @@ const upload = async (req, res, next) => {
       });
     }
 
+    // Preview is produced by the parser for both CSV and Excel. No rows means
+    // no file to stage, no mapping to approve and no possible provider charge.
+    if (!sampleRows.length) {
+      await cleanupLocalFile(filePath);
+      return res.status(400).json({
+        success: false,
+        message: 'No transaction rows found. Export sales with at least one receipt and choose the new file.',
+      });
+    }
+
     // Stage to R2
     const r2Key = `uploads/${cafeId}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safeStorageName}`;
     try {
@@ -173,19 +200,29 @@ const upload = async (req, res, next) => {
         itemsMode = fit.itemsMode;
         usedSavedMapping = true;
       } else {
-        const proposal = await proposeColumnMapping(headers, sampleRows, {
-          orgId: req.user.orgId,
-          cafeId,
-          userId,
-          allowPaidAi: canSpendCredits(req.user),
-          admitPaidCall: () => admitAiRequest(req, res),
-          requestId: req.id,
-        });
-        columnMapping = cleanColumnMapping(proposal.mapping, headers);
-        itemsMode = proposal.itemsMode;
-        mappingAssistedByAi = Object.keys(columnMapping).length > 0;
-        mappingCreditsUsed = Number(proposal.aiCreditsCharged) || 0;
-        mappingAiUnavailableReason = proposal.aiUnavailableReason || null;
+        columnMapping = exactColumns(headers);
+        itemsMode = 'packed';
+        const approved = req.body?.mappingCreditLimit === String(FEATURE_COSTS.import_column_mapping.credits);
+        if (!approved) {
+          mappingAiUnavailableReason = 'not_requested';
+        } else if (!hasRequiredHeaderMapping(columnMapping, headers)) {
+          if (canSpendCredits(req.user)) {
+            const proposal = await proposeColumnMapping(headers, sampleRows, {
+              orgId: req.user.orgId, cafeId, userId, allowPaidAi: true,
+              admitPaidCall: () => admitAiRequest(req, res), requestId: req.id,
+            });
+            const proposed = cleanColumnMapping(proposal.mapping, headers);
+            mappingAssistedByAi = Object.keys(proposed).length > 0;
+            if (mappingAssistedByAi) {
+              columnMapping = proposed;
+              itemsMode = proposal.itemsMode;
+            }
+            mappingCreditsUsed = Number(proposal.aiCreditsCharged) || 0;
+            mappingAiUnavailableReason = proposal.aiUnavailableReason || null;
+          } else {
+            mappingAiUnavailableReason = 'permission_required';
+          }
+        }
       }
     }
 

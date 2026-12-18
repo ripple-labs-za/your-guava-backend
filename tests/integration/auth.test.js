@@ -286,6 +286,23 @@ describe('Auth API', () => {
   });
 
   describe('login, profile, and logout', () => {
+    it('keeps a session created in another tab during signup', async () => {
+      const email = 'second@yourguava.com';
+      await createTestUser({ name: 'Second Owner', email, cafeName: 'Second Cafe' });
+      const credentials = { email, password: 'password123', onlyIfSignedOut: true };
+      const first = await request.post('/api/auth/login').send(credentials);
+      expect(first.status).toBe(200);
+      const guarded = await request.post('/api/auth/login')
+        .set('Cookie', first.headers['set-cookie'][0].split(';')[0]).send(credentials);
+      expect(guarded.status).toBe(409);
+      expect(guarded.headers['set-cookie']).toBeUndefined();
+      expect(guarded.body.accessToken).toBeUndefined();
+      const explicit = await request.post('/api/auth/login')
+        .set('Cookie', first.headers['set-cookie'][0].split(';')[0]).send({ email, password: credentials.password });
+      expect(explicit.status).toBe(200);
+      expect(explicit.body.accessToken).toBeDefined();
+    });
+
     it('logs in with valid credentials and rejects invalid credentials', async () => {
       await createTestUser({
         name: 'Login User',
