@@ -107,7 +107,7 @@ const remove = async (req, res, next) => {
               completedAt: '',
             },
           },
-          { new: true, session }
+          { returnDocument: 'after', session }
         );
         if (!deletedUpload) {
           const error = new Error('Upload changed while deletion was starting. Please refresh and retry.');

@@ -104,7 +104,7 @@ const cleanupAbandonedPendingUploads = async ({
           errorMessage: ABANDONED_CLEANUP_CLAIM,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!claimed) continue;
 

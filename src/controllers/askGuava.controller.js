@@ -143,7 +143,7 @@ const persistChatExchange = async ({
           ? { $set: { contextStats: result.contextStats } }
           : {}),
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (updated) return true;
   }

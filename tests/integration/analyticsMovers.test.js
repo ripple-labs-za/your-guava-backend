@@ -35,7 +35,7 @@ describe('analytics movers and heatmap open hours', () => {
 
   const get = (path, query) => request.get(`/api/analytics/${path}`).set('Authorization', `Bearer ${token}`).query(query);
   const freezeAt = (iso) => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
     jest.setSystemTime(new Date(iso));
     const jwt = require('jsonwebtoken');
     const claims = jwt.decode(token);

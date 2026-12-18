@@ -31,6 +31,8 @@ jobs:
       - name: Install from the lockfile
         run: npm ci
       - name: Tests with the coverage gate
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
         run: node node_modules/jest/bin/jest.js --config jest.coverage.config.js --coverage
       - name: Static checks, including the per-file coverage floor
         run: node scripts/static-checks.mjs --coverage-summary coverage/coverage-summary.json
@@ -59,6 +61,8 @@ jobs:
       - name: Install from the lockfile
         run: npm ci
       - name: Plain timing and heap budgets
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
         run: node node_modules/jest/bin/jest.js --config jest.budgets.config.js --runInBand
 
   image:
@@ -73,11 +77,18 @@ jobs:
       - name: Start a single-node replica set
         run: |
           docker network create guava-ci
-          docker run -d --name mongo --network guava-ci mongo:8.0 --replSet rs0 --bind_ip_all
+          docker run -d --name mongo --network guava-ci mongo:8.2.1 --replSet rs0 --bind_ip_all
           for i in $(seq 1 30); do
-            if docker exec mongo mongosh --quiet --eval "let ok=0; try { ok=rs.status().ok } catch (e) { ok=rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok } quit(ok ? 0 : 1)"; then break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' mongo)" != true ]; then break; fi
+            if docker exec mongo mongosh --quiet --eval "
+              if (db.hello().isWritablePrimary) quit(0);
+              if (!db.hello().setName) rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]});
+              quit(1)
+            "; then exit 0; fi
             sleep 2
           done
+          docker logs mongo 2>&1 | tail -60
+          exit 1
       - name: Run the image as it ships and wait for its own HEALTHCHECK
         # NODE_ENV=development: production validateEnv needs the owner's live credentials, which CI must not hold. The build,
         # the --omit=dev install, the non-root user, the start command and the HEALTHCHECK are exactly what ships.

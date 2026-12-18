@@ -27,7 +27,7 @@ describe('invalidating Planning forecasts keeps past days', () => {
 
   beforeEach(async () => {
     ({ token } = await createTestUser());
-    cafe = await Cafe.findOneAndUpdate({}, { $set: { timezone: TZ } }, { new: true });
+    cafe = await Cafe.findOneAndUpdate({}, { $set: { timezone: TZ } }, { returnDocument: 'after' });
   });
 
   const seedYesterdayAndTomorrow = async () => {

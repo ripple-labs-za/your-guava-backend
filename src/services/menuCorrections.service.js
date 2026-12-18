@@ -246,7 +246,7 @@ const confirmAllNeedsReview = async (cafeId, { expectedCount }) => {
       await Transaction.updateMany({ cafeId, $or: [
         { 'items.salesItemId': { $in: items.map((item) => item._id) } },
         { 'items.name': { $in: names } }, { 'items.rawName': { $in: names } },
-      ] }, pipeline, { session });
+      ] }, pipeline, { session, updatePipeline: true });
     }
     await rebuildItemsForCafe(cafeId, { session });
     return { confirmed: items.length };

@@ -156,7 +156,7 @@ const applyPlanPayment = async (paymentSession, transaction) => {
     const updated = await Organization.findOneAndUpdate(
       { _id: org._id, __v: org.__v, fulfilledPaymentReferences: { $ne: paymentSession.reference } },
       { ...update, $addToSet: { fulfilledPaymentReferences: paymentSession.reference }, $inc: { __v: 1 } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).select('+fulfilledPaymentReferences');
 
     if (updated) {
@@ -199,7 +199,7 @@ const applyDuePlanChange = async (org, now = new Date()) => {
         $unset: { pendingPlanChange: 1 },
         $inc: { __v: 1 },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).lean();
     if (!updated) {
       org = await Organization.findById(org._id).lean();
@@ -231,7 +231,7 @@ const applyCreditPayment = async (paymentSession, transaction) => {
       },
       $addToSet: { fulfilledPaymentReferences: paymentSession.reference },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   ).select('+fulfilledPaymentReferences');
 
   if (org) return { org, applied: true, planChanged: false };
@@ -331,7 +331,7 @@ const revokeUnusedPackCredits = (paymentSession, session) => Organization.update
       __v: { $add: [{ $ifNull: ['$__v', 0] }, 1] },
     },
   }],
-  { session }
+  { session, updatePipeline: true }
 );
 
 module.exports = {

@@ -158,7 +158,7 @@ const claimPostImportMaintenance = async (candidate) => {
         'maintenance.retryExhaustedAt': '',
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 };
 

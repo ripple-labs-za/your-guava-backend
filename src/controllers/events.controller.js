@@ -413,7 +413,7 @@ const update = async (req, res, next) => {
     const event = await Event.findOneAndUpdate(
       { _id: id, cafeId },
       { ...(Object.keys(update).length ? { $set: update } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     const invalidateFrom = date !== undefined && update.date < existing.date
       ? update.date

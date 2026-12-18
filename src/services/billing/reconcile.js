@@ -107,7 +107,7 @@ const holdForAttention = async (paymentSession, transaction, reason) => {
       },
       $unset: { processingStartedAt: 1 },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   return held || PaymentSession.findById(paymentSession._id);
 };
@@ -120,7 +120,7 @@ const bindProviderTransaction = async (paymentSession, transaction) => {
     const bound = await PaymentSession.findOneAndUpdate(
       { _id: paymentSession._id, status: 'processing', processingStartedAt: paymentSession.processingStartedAt },
       { $set: { providerTransactionId: id } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!bound) throw new Error('Payment session changed while fulfillment was starting');
     return true;
@@ -147,7 +147,7 @@ const reconcilePaidSession = async (paymentSession) => {
             providerReason: 'The provider reported this payment reversed (refund or chargeback)',
           },
         },
-        { new: true, runValidators: true, session }
+        { returnDocument: 'after', runValidators: true, session }
       );
       if (reversed?.kind === 'credits') await revokeUnusedPackCredits(reversed, session);
     });
@@ -191,7 +191,7 @@ const claimPaymentSession = async (reference, webhookPayload, { orgId } = {}) =>
       $inc: { fulfillmentAttempts: 1 },
       $unset: { failedAt: 1 },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (claimed) return { session: claimed, claimed: true };
@@ -219,7 +219,7 @@ const recordFulfillmentFailure = async (paymentSession, transaction, error) => {
       $inc: { fulfillmentFailures: 1 },
       $set: { ...sessionFieldsFromTransaction(transaction), providerReason: reason },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   // A newer worker owns the lease; it will record its own outcome.
   if (!failed) return null;
@@ -244,7 +244,7 @@ const recordFulfillmentFailure = async (paymentSession, transaction, error) => {
       $set: { status: 'needs_attention', failedAt: new Date(), providerReason: reason },
       $unset: { processingStartedAt: 1 },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 };
 
@@ -260,7 +260,7 @@ const releaseProcessingSession = (sessionId, processingStartedAt, status = 'pend
       },
       $unset: { processingStartedAt: 1 },
     },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
 const reconcilePayment = async (reference, webhookPayload = null, options = {}) => {
@@ -337,7 +337,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
           },
           $unset: { processingStartedAt: 1, failedAt: 1 },
         },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
       );
       if (!paid) throw new Error('Payment session changed while fulfillment was completing');
 
@@ -369,7 +369,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
           },
           $unset: { processingStartedAt: 1 },
         },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
       );
     }
 

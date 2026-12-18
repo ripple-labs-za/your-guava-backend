@@ -43,7 +43,7 @@ const consumeIntegrationOAuthState = async ({
       expiresAt: { $gt: new Date() },
     },
     { $set: { consumedAt: new Date() } },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
 
   return Boolean(consumed);

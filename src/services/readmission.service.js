@@ -138,7 +138,7 @@ const applyReadmission = async ({ prepared, cafeId, session, timezone }) => {
           $max: [0, { $subtract: [{ $ifNull: ['$stats.skippedByReason.duplicate', 0] }, result.imported] }],
         },
       },
-    }], { session });
+    }], { session, updatePipeline: true });
     applied.push({ uploadId: upload._id, fileName: upload.fileName, rows: result.imported });
   }
   return { applied, stale };
@@ -160,7 +160,7 @@ const queueReadmission = async (uploads, range, sourceUploadId) => {
         'maintenance.status': 'queued',
         'maintenance.attempts': 0,
       },
-    }, { $unset: ['maintenance.nextRetryAt', 'maintenance.retryExhaustedAt'] }]);
+    }, { $unset: ['maintenance.nextRetryAt', 'maintenance.retryExhaustedAt'] }], { updatePipeline: true });
   }
 };
 

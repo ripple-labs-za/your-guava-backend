@@ -80,6 +80,10 @@ Log in with the seeded owner and open `/today`: expect menu items including Flat
 
 ## Tests and checks
 
+The MongoDB driver loads runtime adapters by dynamic import. The test scripts enable VM modules for Jest.
+For the direct commands below set `$env:NODE_OPTIONS='--experimental-vm-modules'` in the PowerShell test terminal
+or `export NODE_OPTIONS=--experimental-vm-modules` in a POSIX shell. The API itself needs no extra flag.
+
 CI (`.github/workflows/ci.yml`) has three jobs. The `verify` job installs with `npm ci`, then runs, in this order:
 `node node_modules/jest/bin/jest.js --config jest.coverage.config.js --coverage` (four workers; fails below 85% lines or 75% branches over `src`),
 `node scripts/static-checks.mjs --coverage-summary coverage/coverage-summary.json` (syntax, raw control characters, focused tests,

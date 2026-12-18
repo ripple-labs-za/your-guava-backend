@@ -38,7 +38,7 @@ const recoverStaleParsing = (upload, staleBefore) => Upload.findOneAndUpdate(
       errorMessage: 'Previous import did not finish; the upload is available to retry.',
     },
   },
-  { new: true }
+  { returnDocument: 'after' }
 );
 
 const recoverStaleParsingUpload = async (upload, cafeId) => {
@@ -79,7 +79,7 @@ const lockUploadForParsing = async (upload, cafeId) => {
       $set: { status: 'parsing' },
       $unset: { errorMessage: '' },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!locked) {
@@ -95,7 +95,7 @@ const touchParsingLease = async (uploadId, cafeId, expectedUpdatedAt) => {
   const touched = await Upload.findOneAndUpdate(
     { _id: uploadId, cafeId, status: 'parsing', updatedAt: expectedUpdatedAt },
     { $currentDate: { updatedAt: true } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!touched) {
     const err = new Error('Upload parsing lease was lost. Please refresh before retrying.');
@@ -250,7 +250,7 @@ const commitParsedUpload = async ({
           },
           $unset: { errorMessage: '' },
         },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!committedUpload) {
         const err = new Error('Upload parsing lease was lost before the import could commit');

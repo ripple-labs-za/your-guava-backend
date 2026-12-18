@@ -41,7 +41,7 @@ beforeEach(async () => {
   await createTestUser();
   cafe = await Cafe.findOneAndUpdate({}, {
     $set: { timezone: TZ, dataUploaded: true, location: { lat: -33.92, lng: 18.42, city: 'Cape Town', country: 'South Africa' } },
-  }, { new: true }).lean();
+  }, { returnDocument: 'after' }).lean();
 });
 
 afterAll(() => {

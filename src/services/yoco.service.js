@@ -444,7 +444,7 @@ async function syncOrders(cafeId, orders, { signal } = {}) {
               source: 'api',
             },
           },
-          { upsert: true, new: false }
+          { upsert: true, returnDocument: 'before' }
         );
 
         if (result === null) {

@@ -99,7 +99,7 @@ const resetPassword = async (req, res, next) => {
           expiresAt: { $gt: new Date() },
         },
         { $set: { status: 'accepting' } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!reset) {
         const error = new Error('This reset link is invalid or has expired');

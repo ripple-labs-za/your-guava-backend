@@ -4,6 +4,8 @@ Verified against: `3895b88` on 19 October 2026. Use this before each production 
 
 ## Required verification
 
+For the two direct Jest commands, set `NODE_OPTIONS=--experimental-vm-modules` in the test shell as in CI.
+
 | Check | Command | Where |
 |---|---|---|
 | Install from the lockfile | `npm ci` (clean CI host only; no npm on the incident workstation) | CI job `verify` |

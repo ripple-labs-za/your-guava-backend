@@ -16,7 +16,7 @@ counterSchema.statics.next = async function next(name) {
   const counter = await this.findByIdAndUpdate(
     name,
     { $inc: { seq: 1 } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return counter.seq;
 };
@@ -28,7 +28,7 @@ counterSchema.statics.next = async function next(name) {
  */
 counterSchema.statics.nextScoped = async function nextScoped(name, scopeId, seedFn) {
   const key = `${name}:${String(scopeId)}`;
-  const existing = await this.findOneAndUpdate({ _id: key }, { $inc: { seq: 1 } }, { new: true });
+  const existing = await this.findOneAndUpdate({ _id: key }, { $inc: { seq: 1 } }, { returnDocument: 'after' });
   if (existing) return existing.seq;
   const seed = Number(await seedFn()) || 0;
   const upsert = () => this.collection.findOneAndUpdate(
