@@ -89,6 +89,7 @@ const meterGuavaCredits = async ({
   metadata,
   idempotencyKey,
   signal,
+  localChatResult,
   awaitInFlightMs = 0,
   run,
 }) => {
@@ -118,6 +119,7 @@ const meterGuavaCredits = async ({
   }
 
   const reservationRequest = {
+    ...(localChatResult ? { localChatResult } : {}),
     orgId,
     cafeId,
     userId,
@@ -155,6 +157,10 @@ const meterGuavaCredits = async ({
       usage: ledger,
       replayed: true,
     };
+  }
+
+  if (localChatResult && ledger.credits === 0 && ledger.status === 'committed') {
+    return { result: localChatResult, guavaCredits: reservation.credits, usage: ledger, replayed: false };
   }
 
   let delivered = false;

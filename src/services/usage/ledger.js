@@ -52,7 +52,7 @@ const usageReplayError = (ledger) => {
 const hasStoredResult = (ledger) =>
   ledger && ledger.get('resultPayload') !== undefined;
 
-const createMeteredReservation = async ({ idempotencyKey, credits, ...payload }) => {
+const createMeteredReservation = async ({ idempotencyKey, credits, localChatResult, ...payload }) => {
   const key = cleanIdempotencyKey(idempotencyKey);
   const requestFingerprint = usageRequestFingerprint({ credits, ...payload });
   const now = new Date();
@@ -91,16 +91,42 @@ const createMeteredReservation = async ({ idempotencyKey, credits, ...payload })
           return;
         }
         if (existing.status !== 'refunded') throw usageReplayError(existing);
+      }
 
-        await enforceAiUsagePolicy(
-          {
-            orgId: payload.orgId,
-            userId: payload.userId,
-            featureKey: payload.featureKey,
-            credits,
-          },
-          session
-        );
+      // Keep the normal fingerprint even for free replies. A retry must return
+      // the original answer and price if the underlying records have changed.
+      if (localChatResult && payload.featureKey === 'ask_guava_chat') {
+        const record = {
+          ...payload, idempotencyKey: key, requestFingerprint, credits: 0,
+          label: 'Ask Guava data check', provider: 'guava', status: 'committed',
+          reservedAt: now, completedAt: now, resultPayload: localChatResult,
+        };
+        if (existing) {
+          if (existing.providerConsumedRuns) {
+            record.metadata = { ...payload.metadata, previousRunCost: existing.credits };
+          }
+          ledger = await UsageLedger.findOneAndUpdate(
+            { _id: existing._id, status: 'refunded' },
+            {
+              $set: record,
+              $unset: { creditAllocation: 1, creditWindowResetAt: 1, recoveryReason: 1 },
+              $inc: { replayCount: 1 },
+            },
+            { returnDocument: 'after', session, runValidators: true }
+          );
+          if (!ledger) throw usageReplayError(existing);
+        } else {
+          [ledger] = await UsageLedger.create([record], { session });
+        }
+        reservedOrg = current;
+        return;
+      }
+
+      await enforceAiUsagePolicy(
+        { orgId: payload.orgId, userId: payload.userId, featureKey: payload.featureKey, credits },
+        session
+      );
+      if (existing) {
         ledger = await UsageLedger.findOneAndUpdate(
           { _id: existing._id, status: 'refunded' },
           {
@@ -118,15 +144,6 @@ const createMeteredReservation = async ({ idempotencyKey, credits, ...payload })
         );
         if (!ledger) throw usageReplayError(existing);
       } else {
-        await enforceAiUsagePolicy(
-          {
-            orgId: payload.orgId,
-            userId: payload.userId,
-            featureKey: payload.featureKey,
-            credits,
-          },
-          session
-        );
         [ledger] = await UsageLedger.create(
           [{
             ...payload,
