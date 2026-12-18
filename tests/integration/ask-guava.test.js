@@ -96,7 +96,10 @@ describe('Ask Guava conversation windowing', () => {
     expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
   });
 
-  it.each(['', '/stream'])('answers a missing forecast locally on %s and replays without a debit', async suffix => {
+  it.each([
+    ['', /"charged":false/],
+    ['/stream', /event: delta[\s\S]*event: done/],
+  ])('answers a missing forecast locally on %s and replays without a debit', async (suffix, responseShape) => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const owner = await createTestUser();
     await seedSales(owner.user.activeCafeId);
@@ -111,10 +114,7 @@ describe('Ask Guava conversation windowing', () => {
     expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
     expect(response.status).toBe(200);
     expect(response.text).toMatch(/no credits used/i);
-    if (suffix) {
-      expect(response.text).toMatch(/event: delta/);
-      expect(response.text).toMatch(/event: done/);
-    }
+    expect(response.text).toMatch(responseShape);
     const replay = await ask('/stream');
     const event = name => JSON.parse(replay.text.split('event: ' + name)[1].trim().split('\n')[0].replace(/^data: */, ''));
     expect(event('done')).toMatchObject({ charged: false, credits: 0, replayed: true });

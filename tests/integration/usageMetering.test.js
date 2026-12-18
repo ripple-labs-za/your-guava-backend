@@ -211,24 +211,31 @@ describe('refunded AI runs that reached the provider', () => {
     run,
   });
 
-  it.each(['operation_failed', 'stale_reservation'])('preserves consumed cost on a free retry after %s', async reason => {
+  const failDuringProviderCall = async (owner, key) => {
+    await expect(meterFor(owner, key, failAfterProvider)).rejects.toThrow('provider stream broke');
+  };
+
+  const failAfterStaleRecovery = async (owner, key) => {
+    let rejectRun;
+    const pending = meterFor(owner, key, meter => {
+      meter.recordProviderDiagnostics({ inputTokens: 900 });
+      return new Promise((_, reject) => { rejectRun = reject; });
+    }).catch(error => error);
+    await waitFor(() => rejectRun);
+    await reconcileStaleUsageReservations({ now: new Date(Date.now() + 10 * 60_000) });
+    expect((await UsageLedger.findOne({ idempotencyKey: key })).recoveryReason).toBe('stale_reservation');
+    rejectRun(new Error('late failure'));
+    expect((await pending).message).toBe('late failure');
+  };
+
+  it.each([
+    ['operation_failed', failDuringProviderCall],
+    ['stale_reservation', failAfterStaleRecovery],
+  ])('preserves consumed cost on a free retry after %s', async (_reason, fail) => {
     process.env.AI_USER_DAILY_CREDIT_LIMIT = '10';
     const owner = await createTestUser();
     const key = 'refunded-then-local';
-    if (reason === 'stale_reservation') {
-      let rejectRun;
-      const pending = meterFor(owner, key, meter => {
-        meter.recordProviderDiagnostics({ inputTokens: 900 });
-        return new Promise((_, reject) => { rejectRun = reject; });
-      }).catch(error => error);
-      await waitFor(() => rejectRun);
-      await reconcileStaleUsageReservations({ now: new Date(Date.now() + 10 * 60_000) });
-      expect((await UsageLedger.findOne({ idempotencyKey: key })).recoveryReason).toBe('stale_reservation');
-      rejectRun(new Error('late failure'));
-      await pending;
-    } else {
-      await expect(meterFor(owner, key, failAfterProvider)).rejects.toThrow('provider stream broke');
-    }
+    await fail(owner, key);
 
     const run = jest.fn();
     const localChatResult = { answer: 'Check Planning.', charged: false, credits: 0 };
