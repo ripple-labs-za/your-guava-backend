@@ -9,7 +9,6 @@ const {
 } = require('../../src/services/parser.service');
 const { previewBuffer } = require('../../src/services/ingestion.service');
 const { xlsxWith, buildZip } = require('../helpers/xlsx');
-const { measureBudget } = require('../helpers/budget');
 
 // read-excel-file 9.2.0's own DOM steps, the reference the stream must agree with.
 const READER = path.join(path.dirname(require.resolve('read-excel-file/node')), '..', 'commonjs');
@@ -75,6 +74,17 @@ const workbookFromParts = ({ sheet, sst, styles }) => buildZip([
   ...(styles ? [{ name: 'xl/styles.xml', data: styles }] : []),
 ], { deflate: true });
 
+// A [budget] read runs in its own Node process whose whole V8 heap is capped at the stated budget, so the result
+// cannot depend on when the shared Jest process last collected garbage. The child reports its effective limit and
+// the caller checks it, so a flag or runtime change cannot quietly weaken the cap. 3 x 8 MiB is the young space.
+const readUnderHeapCap = (workbook, budgetMb, mode = 'full') => {
+  const output = execFileSync(process.execPath, [
+    `--max-old-space-size=${budgetMb - 24}`, '--max-semi-space-size=8',
+    require.resolve('../helpers/readWorkbookBudget.cjs'), mode,
+  ], { input: workbook, encoding: 'utf8', timeout: 60_000 });
+  return JSON.parse(output);
+};
+
 describe('sheet 1 is streamed, not built as a DOM', () => {
   afterEach(() => {
     delete process.env.UPLOAD_MAX_ROWS;
@@ -118,12 +128,11 @@ describe('sheet 1 is streamed, not built as a DOM', () => {
     const rows = [Array.from({ length: 25 }, (_, index) => `C${index}`)];
     for (let r = 0; r < 9_999; r += 1) rows.push(Array.from({ length: 25 }, () => 'x'));
     const workbook = xlsxWith(rows, { deflate: true });
-    await readWorkbook(xlsxWith([HEADER, SALE])); // warm the reader
-    const outcome = await measureBudget(() => readWorkbook(workbook));
+    const outcome = readUnderHeapCap(workbook, 250, 'counts');
+    expect(outcome.heapLimitMb).toBeLessThanOrEqual(250);
     console.log(`10,000 x 25 inline: ${outcome.elapsedMs.toFixed(0)} ms, heap ${outcome.heapGrowthMb.toFixed(1)} MB`);
     expect(outcome.error).toBeUndefined();
-    expect(outcome.result.rows).toHaveLength(9_999);
-    expect(outcome.result.headers).toHaveLength(25);
+    expect(outcome.result).toEqual({ rows: 9_999, headers: 25 });
     expect(outcome.heapGrowthMb).toBeLessThan(250);
     // Memory is this card's budget; the time is mostly readWorkbook's per-cell normalisation (BE-03-T13, ISSUES #8).
     // The stream itself reads these 250,000 cells in ~3.3 s against the DOM's 3.9 s (evidence/BE-01-T04/stream-vs-dom.txt).
@@ -134,10 +143,11 @@ describe('sheet 1 is streamed, not built as a DOM', () => {
     const rows = [Array.from({ length: 16 }, (_, index) => `Column ${index}`)];
     for (let r = 0; r < 10_000; r += 1) rows.push(Array.from({ length: 16 }, (_, c) => (c % 3 ? `text ${r % 50}` : String(r * c))));
     const workbook = xlsxWith(rows, { sharedStrings: true, deflate: true });
-    const outcome = await measureBudget(() => readWorkbook(workbook));
+    const outcome = readUnderHeapCap(workbook, 100, 'counts');
+    expect(outcome.heapLimitMb).toBeLessThanOrEqual(100);
     console.log(`10,000 x 16 shared: ${outcome.elapsedMs.toFixed(0)} ms, heap ${outcome.heapGrowthMb.toFixed(1)} MB`);
     expect(outcome.error).toBeUndefined();
-    expect(outcome.result.rows).toHaveLength(10_000);
+    expect(outcome.result).toEqual({ rows: 10_000, headers: 16 });
     expect(outcome.heapGrowthMb).toBeLessThan(100);
   });
 
@@ -146,14 +156,8 @@ describe('sheet 1 is streamed, not built as a DOM', () => {
     const sst = `${XML_HEAD}<sst xmlns="${MAIN_NS}" count="600000" uniqueCount="600000">${items}</sst>`;
     const sheet = `${XML_HEAD}<worksheet xmlns="${MAIN_NS}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>599999</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" t="s"><v>2</v></c></row></sheetData></worksheet>`;
     const workbook = workbookFromParts({ sheet, sst });
-    // Avoid random GC timing in the suite-wide heap. On Node 24 this gives
-    // 124 MiB of old space and 24 MiB of young space for the entire process.
-    // Verify the effective cap so a flag or runtime change cannot weaken it.
-    const output = execFileSync(process.execPath, [
-      '--max-old-space-size=124', '--max-semi-space-size=8',
-      require.resolve('../helpers/readWorkbookBudget.cjs'),
-    ], { input: workbook, encoding: 'utf8', timeout: 60_000 });
-    const outcome = JSON.parse(output);
+    // On Node 24 this gives 126 MiB of old space and 24 MiB of young space for the entire process.
+    const outcome = readUnderHeapCap(workbook, 150);
     expect(outcome.heapLimitMb).toBeLessThanOrEqual(150);
     console.log(`600,000 shared strings (${(sst.length / 1e6).toFixed(1)} MB): ${outcome.elapsedMs.toFixed(0)} ms, heap ${outcome.heapGrowthMb.toFixed(1)} MB`);
     expect(outcome.error).toBeUndefined();
