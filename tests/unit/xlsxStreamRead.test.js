@@ -74,7 +74,7 @@ const workbookFromParts = ({ sheet, sst, styles }) => buildZip([
   ...(styles ? [{ name: 'xl/styles.xml', data: styles }] : []),
 ], { deflate: true });
 
-// A [budget] read runs in its own Node process whose whole V8 heap is capped at the stated budget, so the result
+// A budget read runs in its own Node process whose whole V8 heap is capped at the stated budget, so the result
 // cannot depend on when the shared Jest process last collected garbage. The child reports its effective limit and
 // the caller checks it, so a flag or runtime change cannot quietly weaken the cap. 3 x 8 MiB is the young space.
 const readUnderHeapCap = (workbook, budgetMb, mode = 'full') => {
