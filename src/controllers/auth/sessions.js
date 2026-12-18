@@ -18,6 +18,11 @@ const REFRESH_REUSE_GRACE_MS = 2 * 60 * 1000;
 
 const login = async (req, res, next) => {
   try {
+    // Verification may finish after another tab signed in. Only an explicit
+    // sign-in may replace the browser's shared refresh cookie.
+    if (req.body?.onlyIfSignedOut === true && req.cookies?.refreshToken) {
+      return res.status(409).json({ success: false, message: 'A session already exists.' });
+    }
     const { email, password } = req.body || {};
     if (!email || typeof password !== 'string' || password.length === 0) {
       return res.status(400).json({ success: false, message: 'Email and password are required' });
