@@ -14,7 +14,7 @@ const request = supertest(app);
 jest.setTimeout(120_000);
 const FENCE = /<untrusted_business_context>\n([\s\S]*)\n<\/untrusted_business_context>/;
 const BIG_MENU = Array.from({ length: 40 }, (_, i) => [`Menu Item ${String(i + 1).padStart(2, '0')}`, 20 + i]);
-const textAnswer = (text) => ({ id: 'perf-chat', model: 'claude-haiku-4-5-20251001', stop_reason: 'end_turn',
+const textAnswer = (text) => ({ id: 'perf-chat', model: 'claude-opus-5-5', stop_reason: 'end_turn',
   usage: { input_tokens: 100, output_tokens: 20 }, content: [{ type: 'text', text }] });
 const ask = (token, key, content = 'How is trade?') => request.post('/api/forecasts/insights/chat')
   .set('Authorization', `Bearer ${token}`).set('Idempotency-Key', key).send({ messages: [{ role: 'user', content }] });
@@ -75,7 +75,7 @@ describe('AI tools cost', () => {
     await seedTransactions(owner.user.activeCafeId, { days: 7, perDay: 10 });
     mockAnthropicMessageCreate.mockImplementation(async () => ({
       async *[Symbol.asyncIterator]() {
-        yield { type: 'message_start', message: { id: 'perf-stream', model: 'claude-haiku-4-5-20251001',
+        yield { type: 'message_start', message: { id: 'perf-stream', model: 'claude-opus-5-5',
           usage: { input_tokens: 12, cache_creation_input_tokens: 5000, cache_read_input_tokens: 0 } } };
         yield { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Busy Saturday.' } };
         yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } };
@@ -93,14 +93,14 @@ describe('AI tools cost', () => {
 const RULE_IS_THRESHOLD = true; // first-weeks F01 cafes lose caching under unconditional compact
 
 it('C2b: the context block is compact except where only the pretty form keeps the prompt cache', () => {
-  // ~58 compact / ~90 pretty characters a row: 30 rows is small, 250 lands between the two thresholds, 3,000 is large
+  // ~58 compact / ~90 pretty characters a row: 3 rows is small, 30 lands between the two thresholds, 3,000 is large
   const sized = (rows) => ({ daily: Array.from({ length: rows }, (_, i) => ({ date: `2026-01-${i}`, revenue: 1234.5, transactions: 42 })) });
-  const bands = [30, 250, 3000].map((rows) => {
+  const bands = [3, 30, 3000].map((rows) => {
     const context = sized(rows);
     return { rows, compact: ai.fencedJson(context), pretty: ai.fencedJson(context, { pretty: true }), sent: ai.contextBlockJson(context) };
   });
   const middle = bands[1];
-  expect(middle.compact.length).toBeLessThan(ai.COMPACT_MIN_CHARS);          // precondition: 250 rows is in the band
+  expect(middle.compact.length).toBeLessThan(ai.COMPACT_MIN_CHARS);          // precondition: 30 rows is in the band
   expect(middle.pretty.length).toBeGreaterThanOrEqual(ai.CACHEABLE_MIN_CHARS);
   for (const band of bands) {
     const onlyPrettyCaches = band.compact.length < ai.COMPACT_MIN_CHARS && band.pretty.length >= ai.CACHEABLE_MIN_CHARS;
@@ -125,8 +125,8 @@ it('C2d: the system prompt and fence can make a pretty prefix cacheable near the
   const context = { x: 'a'.repeat(ai.CACHEABLE_MIN_CHARS - prefixChars - 12) };
   const compact = ai.fencedJson(context);
   const pretty = ai.fencedJson(context, { pretty: true });
-  expect(Math.ceil((compact.length + prefixChars) / 4)).toBeLessThan(4096);
-  expect(Math.ceil((pretty.length + prefixChars) / 4)).toBeGreaterThanOrEqual(4096);
+  expect(Math.ceil((compact.length + prefixChars) / 4)).toBeLessThan(512);
+  expect(Math.ceil((pretty.length + prefixChars) / 4)).toBeGreaterThanOrEqual(512);
   expect(ai.contextBlockJson(context)).toBe(pretty);
 });
 

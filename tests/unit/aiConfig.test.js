@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const KEYS = ['ANTHROPIC_MODEL', 'AI_MODEL_CHAT', 'AI_MODEL_INSIGHTS', 'AI_MODEL_COLUMN_MAPPING', 'AI_MODEL_MENU_REVIEW'];
-const HAIKU = 'claude-haiku-4-5-20251001';
+const OPUS = 'claude-opus-5-5';
 
 describe('AI model configuration', () => {
   let saved;
@@ -21,46 +21,33 @@ describe('AI model configuration', () => {
     }
   });
 
-  it('accepts the official Haiku alias and trims blank overrides before fallback', () => {
-    process.env.ANTHROPIC_MODEL = ' claude-haiku-4-5 ';
-    process.env.AI_MODEL_CHAT = '   ';
-    expect(config.requestSettings('chat')).toEqual({ model: HAIKU, max_tokens: 1400, temperature: 0.3 });
+  it.each([
+    ['chat', 5600], ['insights', 4096], ['columnMapping', 2048], ['menuReview', 2000],
+  ])('pins %s to Opus including its thinking budget', (feature, maxTokens) => {
+    expect(config.DEFAULT_MODEL).toBe(OPUS);
+    expect(Object.keys(config.MODELS)).toEqual([OPUS]);
+    const request = { model: OPUS, max_tokens: maxTokens, output_config: { effort: 'low' } };
+    expect(config.requestSettings(feature)).toEqual(request);
+    process.env.ANTHROPIC_MODEL = '  ' + OPUS + ' ';
+    process.env[config.FEATURES[feature].env] = '  ';
+    expect(config.requestSettings(feature)).toEqual(request);
     expect(config.aiModelProblems()).toEqual([]);
-    expect(config.usageCostUsd({ model: 'claude-haiku-4-5', inputTokens: 1000 })).toBe(0.001);
+    process.env[config.FEATURES[feature].env] = 'claude-haiku-4-5';
+    expect(config.modelFor(feature)).toBe(OPUS);
+    expect(() => config.requestSettings(feature)).toThrow(/Only claude-opus-5-5 is permitted/);
+    expect(config.aiModelProblems()).toHaveLength(1);
   });
 
-  it('names the legacy variable that supplied an unknown model at runtime', () => {
-    process.env.ANTHROPIC_MODEL = ' legacy-model-typo ';
-    expect(() => config.requestSettings('chat')).toThrow(/^ANTHROPIC_MODEL names legacy-model-typo/);
-  });
-
-  it('keeps every feature on Claude Haiku 4.5 with the settings used today', () => {
-    expect(config.DEFAULT_MODEL).toBe(HAIKU);
-    expect(config.requestSettings('chat')).toEqual({ model: HAIKU, max_tokens: 1400, temperature: 0.3 });
-    expect(config.requestSettings('insights')).toEqual({ model: HAIKU, max_tokens: 1024, temperature: 0.2 });
-    expect(config.requestSettings('columnMapping')).toEqual({ model: HAIKU, max_tokens: 512, temperature: 0 });
-    expect(config.requestSettings('menuReview')).toEqual({ model: HAIKU, max_tokens: 500, temperature: 0 });
-  });
-
-  it('moves one feature to Claude Sonnet 5 without the sampling parameter it rejects', () => {
-    process.env.AI_MODEL_CHAT = 'claude-sonnet-5';
-    expect(config.requestSettings('chat')).toEqual({ model: 'claude-sonnet-5', max_tokens: 1400, thinking: { type: 'disabled' } });
-    expect(config.requestSettings('insights').model).toBe(HAIKU);
-  });
-
-  it('gives Claude Opus 5.5 room for its always-on thinking at the lowest effort', () => {
-    process.env.AI_MODEL_INSIGHTS = 'claude-opus-5-5';
-    expect(config.requestSettings('insights')).toEqual({
-      model: 'claude-opus-5-5', max_tokens: 4096, output_config: { effort: 'low' },
-    });
-  });
-
-  it('still honours the legacy ANTHROPIC_MODEL for every feature without its own override', () => {
-    process.env.ANTHROPIC_MODEL = 'claude-sonnet-5';
-    process.env.AI_MODEL_MENU_REVIEW = HAIKU;
-    expect(config.modelFor('chat')).toBe('claude-sonnet-5');
-    expect(config.modelFor('menuReview')).toBe(HAIKU);
-  });
+  it.each(['claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-sonnet-5', 'legacy-model-typo'])(
+    'blocks a stale global setting of %s even under a valid feature setting', (other) => {
+      process.env.ANTHROPIC_MODEL = other;
+      process.env.AI_MODEL_CHAT = OPUS;
+      for (const feature of Object.keys(config.FEATURES)) {
+        expect(() => config.requestSettings(feature)).toThrow(/^ANTHROPIC_MODEL names /);
+      }
+      expect(config.aiModelProblems()).toHaveLength(4);
+    }
+  );
 
   it('names an unknown model instead of sending it to the provider', () => {
     process.env.AI_MODEL_MENU_REVIEW = 'claude-sonnet-4';
@@ -70,8 +57,8 @@ describe('AI model configuration', () => {
 
   it('prices a provider call from its usage', () => {
     expect(config.usageCostUsd({
-      model: HAIKU, inputTokens: 10_000, outputTokens: 1_000, cacheReadInputTokens: 20_000, cacheCreationInputTokens: 0,
-    })).toBe(0.017);
+      model: OPUS, inputTokens: 10_000, outputTokens: 1_000, cacheReadInputTokens: 20_000, cacheCreationInputTokens: 0,
+    })).toBe(0.064);
     expect(config.usageCostUsd({ model: 'test-model', inputTokens: 1 })).toBeNull();
   });
 
@@ -91,17 +78,17 @@ describe('AI model configuration', () => {
   it('rejects inherited feature and model property names', () => {
     expect(() => config.requestSettings('constructor')).toThrow(/Unknown AI feature/);
     process.env.AI_MODEL_CHAT = 'constructor';
-    expect(() => config.requestSettings('chat')).toThrow(/no request rules/);
+    expect(() => config.requestSettings('chat')).toThrow(/Only claude-opus-5-5 is permitted/);
     expect(config.aiModelProblems()).toContain('AI_MODEL_CHAT (or ANTHROPIC_MODEL) names unknown model constructor');
     expect(config.usageCostUsd({ model: 'constructor', inputTokens: 1 })).toBeNull();
   });
 
   it('prices diagnostics with the operation feature fallback, including cache tokens', () => {
-    process.env.AI_MODEL_INSIGHTS = 'claude-sonnet-5';
+    process.env.AI_MODEL_INSIGHTS = OPUS;
     const { providerDiagnostics } = require('../../src/services/ai/json');
     const diagnostics = providerDiagnostics({ usage: {
       input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 200, cache_read_input_tokens: 300,
     } }, Date.now(), 'insight_refresh');
-    expect(diagnostics).toMatchObject({ model: 'claude-sonnet-5', estimatedCostUsd: 0.00356 });
+    expect(diagnostics).toMatchObject({ model: OPUS, estimatedCostUsd: 0.00706 });
   });
 });

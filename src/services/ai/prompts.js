@@ -33,9 +33,7 @@ const fencedJson = (value, { pretty = false } = {}) =>
 
 // Preserve the cache for first-weeks cafes too: compact may cross below the
 // model's cache minimum even when the original pretty prefix still caches.
-// Unknown configuration is diagnosed by validateEnv, not by module loading.
-const selectedModel = modelFor('chat');
-const MIN_CACHE_TOKENS = (Object.hasOwn(MODELS, selectedModel) ? MODELS[selectedModel] : MODELS[DEFAULT_MODEL]).minCacheableTokens;
+const MIN_CACHE_TOKENS = MODELS[DEFAULT_MODEL].minCacheableTokens;
 const CACHEABLE_MIN_CHARS = MIN_CACHE_TOKENS * 4;
 const COMPACT_MIN_CHARS = Math.ceil(CACHEABLE_MIN_CHARS * 1.25);
 const contextBlockJson = (context) => {
