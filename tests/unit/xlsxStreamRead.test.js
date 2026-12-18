@@ -2,6 +2,7 @@
 // The DOM the reader built cost about 3 KB per cell (450 MB for a real 10,000 x 16 export; a 20 MB sheet entry ~1.5 GB); the
 // stream keeps only the cells. Fidelity is proven against the reader's own DOM steps on every shape of workbook.
 const path = require('path');
+const { execFileSync } = require('node:child_process');
 const fs = require('fs');
 const {
   readWorkbook, streamXlsxSheetCells, streamXlsxSharedStrings, parserLimits, xlsxPartTooLargeError,
@@ -145,7 +146,15 @@ describe('sheet 1 is streamed, not built as a DOM', () => {
     const sst = `${XML_HEAD}<sst xmlns="${MAIN_NS}" count="600000" uniqueCount="600000">${items}</sst>`;
     const sheet = `${XML_HEAD}<worksheet xmlns="${MAIN_NS}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>599999</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" t="s"><v>2</v></c></row></sheetData></worksheet>`;
     const workbook = workbookFromParts({ sheet, sst });
-    const outcome = await measureBudget(() => readWorkbook(workbook));
+    // Avoid random GC timing in the suite-wide heap. On Node 24 this gives
+    // 124 MiB of old space and 24 MiB of young space for the entire process.
+    // Verify the effective cap so a flag or runtime change cannot weaken it.
+    const output = execFileSync(process.execPath, [
+      '--max-old-space-size=124', '--max-semi-space-size=8',
+      require.resolve('../helpers/readWorkbookBudget.cjs'),
+    ], { input: workbook, encoding: 'utf8', timeout: 60_000 });
+    const outcome = JSON.parse(output);
+    expect(outcome.heapLimitMb).toBeLessThanOrEqual(150);
     console.log(`600,000 shared strings (${(sst.length / 1e6).toFixed(1)} MB): ${outcome.elapsedMs.toFixed(0)} ms, heap ${outcome.heapGrowthMb.toFixed(1)} MB`);
     expect(outcome.error).toBeUndefined();
     expect(outcome.result).toEqual({ headers: ['s0', 's599999'], rows: [expect.objectContaining({ s0: 's1', s599999: 's2' })] });
