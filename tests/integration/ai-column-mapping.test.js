@@ -77,7 +77,7 @@ describe('AI column mapping on upload', () => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const { token } = await createTestUser();
     mockAnthropicMessageCreate.mockResolvedValue(aiMapping);
-    for (const cost of ['', '1']) {
+    for (const cost of ['', '1', '10x', '10.0', ['10', '10']]) {
       const stage = request.post('/api/transactions/upload').set('Authorization', `Bearer ${token}`);
       if (cost) stage.field('mappingCreditLimit', cost);
       const r = await stage.attach('file', UNFAMILIAR_CSV, 'export.csv');
@@ -85,6 +85,17 @@ describe('AI column mapping on upload', () => {
     }
     expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
     expect(await UsageLedger.countDocuments({})).toBe(0);
+  });
+
+  it('does not guess between two date columns and explains free matching', async () => {
+    const { token } = await createTestUser();
+    const csv = 'Date,Sale Date,Items,Total\n2026-09-02,2026-09-01,Latte,38';
+    const r = await request.post('/api/transactions/upload').set('Authorization', `Bearer ${token}`)
+      .attach('file', Buffer.from(csv), 'ambiguous.csv');
+    expect(r.body.columnMapping.date).toBeUndefined();
+    expect(r.body.columnMapping.items).toBe('Items');
+    expect(r.body.mappingAiUnavailableReason).toBe('not_requested');
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
   });
 
   it('fills safe exact columns without spending even with consent', async () => {

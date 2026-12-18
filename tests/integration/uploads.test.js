@@ -292,11 +292,20 @@ describe('Uploads API', () => {
       expect(res.body.message).toMatch(/not in this file/i);
     });
 
-    it('returns 400 when the file has headers but no transaction rows', async () => {
+    it('keeps one valid row after a BOM and before trailing whitespace', async () => {
+      const stage = await request.post('/api/transactions/upload')
+        .set('Authorization', `Bearer ${token}`)
+        .attach('file', Buffer.from('\uFEFFDate,Items,Total\n2026-10-02,Latte,38\n\n'), 'one.csv');
+      expect(stage.status).toBe(200);
+      expect(stage.body.preview).toHaveLength(1);
+    });
+
+    it.each(['Date,Items,Total\n', '\uFEFFDate,Items,Total\r\n\r\n', 'Date,Items,Total\n  ,  ,  \n'])(
+      'rejects header-only or whitespace exports %#', async (text) => {
       const stage = await request
         .post('/api/transactions/upload')
         .set('Authorization', `Bearer ${token}`)
-        .attach('file', Buffer.from('Date,Items,Total\n'), 'empty.csv');
+        .attach('file', Buffer.from(text), 'empty.csv');
 
       expect(stage.status).toBe(400);
       expect(stage.body.message).toMatch(/no transaction rows/i);

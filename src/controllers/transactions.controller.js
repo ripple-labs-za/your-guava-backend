@@ -203,7 +203,9 @@ const upload = async (req, res, next) => {
         columnMapping = exactColumns(headers);
         itemsMode = 'packed';
         const approved = req.body?.mappingCreditLimit === String(FEATURE_COSTS.import_column_mapping.credits);
-        if (approved && !hasRequiredHeaderMapping(columnMapping, headers)) {
+        if (!approved) {
+          mappingAiUnavailableReason = 'not_requested';
+        } else if (!hasRequiredHeaderMapping(columnMapping, headers)) {
           if (canSpendCredits(req.user)) {
             const proposal = await proposeColumnMapping(headers, sampleRows, {
               orgId: req.user.orgId, cafeId, userId, allowPaidAi: true,
