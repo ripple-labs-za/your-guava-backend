@@ -11,7 +11,7 @@ const { safeTimezone, addZonedDays, zonedDayStart, zonedDateKey } = require('../
 const { roundMoney, zonedDateTimeLabel, dayNames, weekdayForKey, relativeDayLabel } = require('./prompts');
 const { demandLines, DEMAND_LINE_MATCH } = require('../../utils/demand');
 const { onApiCacheCleared } = require('../../middleware/cache.middleware');
-const { accuracyScopeFields } = require('../forecast/accuracyScope');
+const { accuracyScopeFields } = require('../forecast.service');
 
 // The bar for "there is something to analyse". Below it we decline before the
 // provider call so nothing is billed: buildSummaryStats has nothing to report,

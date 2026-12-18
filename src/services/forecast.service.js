@@ -10,9 +10,16 @@ const generate = require('./forecast/generate');
 const actuals = require('./forecast/actuals');
 const accuracy = require('./forecast/accuracy');
 const nightly = require('./forecast/nightly');
+const accuracyScope = require('./forecast/accuracyScope');
 
 module.exports = {
   weeklyAccuracy: accuracy.weeklyAccuracy,
+  // Which scored days count toward accuracy (Q-16, PL-03); reached through this barrel like every forecast module.
+  COUNTED_FILTER: accuracyScope.COUNTED_FILTER,
+  DEFAULT_HOURS_CLOSURE: accuracyScope.DEFAULT_HOURS_CLOSURE,
+  NOT_COUNTED: accuracyScope.NOT_COUNTED,
+  notCountedReason: accuracyScope.notCountedReason,
+  accuracyScopeFields: accuracyScope.accuracyScopeFields,
   runNightlyLearning: nightly.runNightlyLearning,
   BACKTEST_BASIS_NOTE: actuals.BACKTEST_BASIS_NOTE,
   FORECAST_MODEL_VERSION: generate.FORECAST_MODEL_VERSION,

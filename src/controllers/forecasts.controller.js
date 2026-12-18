@@ -15,10 +15,8 @@ const {
   updateForecastActualsForRange,
   BACKTEST_BASIS_NOTE,
   weeklyAccuracy,
-} = require('../services/forecast.service');
-const {
   COUNTED_FILTER, DEFAULT_HOURS_CLOSURE, NOT_COUNTED, notCountedReason, accuracyScopeFields,
-} = require('../services/forecast/accuracyScope');
+} = require('../services/forecast.service');
 const { meterGuavaCredits, historyBackfillCreditsPerDay } = require('../services/usage.service');
 const { clearApiCache } = require('../middleware/cache.middleware');
 const {
