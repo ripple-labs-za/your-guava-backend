@@ -297,6 +297,10 @@ describe('Auth API', () => {
       expect(guarded.status).toBe(409);
       expect(guarded.headers['set-cookie']).toBeUndefined();
       expect(guarded.body.accessToken).toBeUndefined();
+      const explicit = await request.post('/api/auth/login')
+        .set('Cookie', first.headers['set-cookie'][0].split(';')[0]).send({ email, password: credentials.password });
+      expect(explicit.status).toBe(200);
+      expect(explicit.body.accessToken).toBeDefined();
     });
 
     it('logs in with valid credentials and rejects invalid credentials', async () => {
