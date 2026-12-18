@@ -48,8 +48,9 @@ const contextBlockJson = (context) => {
   return Math.ceil((pretty.length + prefixChars) / 4) >= MIN_CACHE_TOKENS ? pretty : compact;
 };
 
+// No provider key: the portal words 'unconfigured' for the owner. Never send an operator instruction as an insight (Q-20).
 const missingInsightsKeyResponse = () => ({
-  insights: ['AI insights require an Anthropic API key. Add ANTHROPIC_API_KEY to your environment variables.'],
+  insights: [],
   generatedAt: new Date(),
   requiresRefresh: false,
   cacheStatus: 'unconfigured',

@@ -11,6 +11,12 @@ const { abortWhenResponseCloses } = require('../utils/requestAbort');
 const { isAbortError } = require('../services/anthropicClient.service');
 
 const CHAT_IN_FLIGHT_WAIT_MS = 60_000;
+// No provider key on this server (Q-20): refuse before any charge, in words for the owner, never as an answer.
+const AI_UNAVAILABLE = Object.freeze({
+  code: 'AI_UNAVAILABLE',
+  charged: false,
+  message: "Ask Guava isn't available right now. Nothing was charged.",
+});
 
 const getInsights = async (req, res, next) => {
   try {
@@ -203,15 +209,9 @@ const chatInsights = async (req, res, next) => {
     const conversation = await prepareChatConversation({ body: req.body, cafeId, orgId, authorizedCafeIds });
 
     if (!process.env.ANTHROPIC_API_KEY) {
-      const result = await generateBusinessChatResponse({
-        cafeId,
-        orgId,
-        authorizedCafeIds,
-        messages: conversation,
-        signal: requestAbort.signal,
-        requestId: req.id,
+      return res.status(503).json({
+        success: false, ...AI_UNAVAILABLE, details: { retryable: false, charged: false },
       });
-      return res.status(200).json({ success: true, ...result, aiCredits: null, guavaCredits: null });
     }
 
     const idempotencyKey = paidRequestIdempotencyKey(req, res);
@@ -307,24 +307,9 @@ const streamChatInsights = async (req, res, next) => {
     const conversation = await prepareChatConversation({ body: req.body, cafeId, orgId, authorizedCafeIds });
 
     if (!process.env.ANTHROPIC_API_KEY) {
-      startStream();
-
-      const result = await streamBusinessChatResponse({
-        cafeId,
-        orgId,
-        authorizedCafeIds,
-        messages: conversation,
-        onDelta: (text) => writeStreamEvent(res, 'delta', { text }),
-        signal: requestAbort.signal,
-        requestId: req.id,
-      });
-
-      writeStreamEvent(res, 'done', {
-        generatedAt: result.generatedAt,
-        contextStats: result.contextStats,
-        aiCredits: null,
-        guavaCredits: null,
-      });
+      // One error event and no answer, so nothing reaches the chat history as Guava's reply.
+      openSse(res);
+      writeStreamEvent(res, 'error', { code: AI_UNAVAILABLE.code, charged: false, credits: 0, retryable: false, message: AI_UNAVAILABLE.message });
       res.end();
       return;
     }

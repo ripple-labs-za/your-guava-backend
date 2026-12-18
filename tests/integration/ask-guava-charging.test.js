@@ -18,6 +18,7 @@ const UsageLedger = require('../../src/models/UsageLedger.model');
 const Organization = require('../../src/models/Organization.model');
 const InsightChat = require('../../src/models/InsightChat.model');
 const { _resetInsightsCache } = require('../../src/services/anthropic.service');
+const { reconcileStaleUsageReservations } = require('../../src/services/usage.service');
 const { waitFor } = require('../helpers/waitFor');
 
 const request = supertest(app);
@@ -328,4 +329,108 @@ describe('Ask Guava streaming charges (D-015)', () => {
     }
   });
 
+});
+
+// Q-21: what an unknown charge leaves in the money, not only what the event says. A failed settlement write holds the
+// credits once (no loss, no second charge), the stale-lease sweep releases the hold, and the "retry with the same key"
+// the event promises then charges exactly once. The ledger reconciles by hand: committed credits equal credits used.
+describe('Ask Guava unknown charge, settled by hand (Q-21)', () => {
+  const ANSWER = [messageStart, textDelta('Saturdays are your strongest day.'), ...messageEnd];
+  const committedCredits = async (orgId) => (await UsageLedger.find({ orgId, status: 'committed' }).lean())
+    .reduce((sum, row) => sum + row.credits, 0);
+  const usedCredits = async (orgId) => (await Organization.findById(orgId).lean()).aiCredits.used;
+  const sweepAfterLease = () => reconcileStaleUsageReservations({ now: new Date(Date.now() + 6 * 60_000) });
+
+  // Fails only the one settlement write the case is about; every other write goes through.
+  const failWrite = (method, matches) => {
+    const original = UsageLedger[method].bind(UsageLedger);
+    return jest.spyOn(UsageLedger, method).mockImplementation((filter, update, ...rest) => (matches(update)
+      ? Promise.reject(new Error('ledger write unavailable'))
+      : original(filter, update, ...rest)));
+  };
+
+  const askAndRead = async (owner, key, chatId) => {
+    const stream = await openStream({ token: owner.token, idempotencyKey: key, messages: QUESTION, chatId });
+    return stream.until(/event: (error|done)\ndata: .*\n/);
+  };
+
+  it('holds the credits once when a delivered answer cannot be committed, and a same-key retry after the sweep charges once', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    const orgId = owner.user.orgId;
+    await seedSales(owner.user.activeCafeId);
+    const chat = await InsightChat.create({ cafeId: owner.user.activeCafeId, orgId, userId: owner.user.id });
+    mockAnthropicMessageCreate.mockImplementation(scriptedStream(ANSWER));
+
+    const commitFailure = failWrite('findOneAndUpdate', (update) => update?.$set?.status === 'committed');
+    let first;
+    try {
+      first = await askAndRead(owner, 'unknown-commit', chat.id);
+    } finally {
+      commitFailure.mockRestore();
+    }
+    expect(eventData(first, 'error')).toEqual(expect.objectContaining({ charged: null, credits: 0 }));
+    expect(first).toContain('Saturdays are your strongest day.');
+    // Held, not lost and not doubled: one reserved row, three credits used, nothing committed, no reply saved.
+    const held = await UsageLedger.find({ orgId, idempotencyKey: 'unknown-commit' }).lean();
+    expect(held.map((row) => [row.status, row.credits])).toEqual([['reserved', 3]]);
+    expect(await usedCredits(orgId)).toBe(3);
+    expect(await committedCredits(orgId)).toBe(0);
+    expect((await InsightChat.findById(chat.id).lean()).messages).toHaveLength(0);
+
+    // The sweep releases the hold once the lease has passed.
+    expect(await sweepAfterLease()).toEqual(expect.objectContaining({ refunded: 1, errors: 0 }));
+    const released = await UsageLedger.findOne({ orgId, idempotencyKey: 'unknown-commit' }).lean();
+    expect([released.status, released.recoveryReason]).toEqual(['refunded', 'stale_reservation']);
+    expect(await usedCredits(orgId)).toBe(0);
+
+    // The retry the event asks for: the same key runs again and is charged exactly once.
+    const retry = await askAndRead(owner, 'unknown-commit', chat.id);
+    expect(eventData(retry, 'done').guavaCredits).toEqual(expect.objectContaining({ used: 3 }));
+    const settled = await settledRow('unknown-commit');
+    expect([settled.status, settled.credits, settled.replayCount]).toEqual(['committed', 3, 1]);
+    expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(2);
+    expect(await usedCredits(orgId)).toBe(3);
+    expect(await committedCredits(orgId)).toBe(await usedCredits(orgId));
+    expect(await UsageLedger.countDocuments({ orgId })).toBe(1);
+
+    // A further retry with that key is a free replay.
+    const replay = await request.post('/api/forecasts/insights/chat').set('Authorization', `Bearer ${owner.token}`)
+      .set('Idempotency-Key', 'unknown-commit').send({ chatId: chat.id, messages: QUESTION });
+    expect([replay.status, replay.body.meta?.replayed, replay.body.answer]).toEqual([200, true, 'Saturdays are your strongest day.']);
+    expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(2);
+    expect(await usedCredits(orgId)).toBe(3);
+  });
+
+  it('holds the credits once when a failed run cannot be refunded, and the sweep gives them back', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    const orgId = owner.user.orgId;
+    await seedSales(owner.user.activeCafeId);
+    const busy = Object.assign(new Error('Overloaded'), { status: 529, headers: {} });
+    mockAnthropicMessageCreate.mockRejectedValueOnce(busy);
+
+    const refundFailure = failWrite('updateOne', (update) => update?.$set?.status === 'refunded'
+      && update.$set.recoveryReason === 'operation_failed');
+    let first;
+    try {
+      first = await askAndRead(owner, 'unknown-refund');
+    } finally {
+      refundFailure.mockRestore();
+    }
+    // Nothing was delivered, but the refund is not confirmed either, so the event must not say "nothing was charged".
+    expect(first).not.toContain('event: delta');
+    expect(eventData(first, 'error')).toEqual(expect.objectContaining({ charged: null, credits: 0 }));
+    expect(eventData(first, 'error').message).not.toMatch(/nothing was charged/i);
+    // The refund ran in one transaction with the ledger write, so the organisation still holds the three credits.
+    const held = await UsageLedger.findOne({ orgId, idempotencyKey: 'unknown-refund' }).lean();
+    expect([held.status, held.credits]).toEqual(['reserved', 3]);
+    expect(await usedCredits(orgId)).toBe(3);
+
+    expect(await sweepAfterLease()).toEqual(expect.objectContaining({ refunded: 1, errors: 0 }));
+    expect(await usedCredits(orgId)).toBe(0);
+    expect(await committedCredits(orgId)).toBe(0);
+    const released = await UsageLedger.findOne({ orgId, idempotencyKey: 'unknown-refund' }).lean();
+    expect([released.status, released.recoveryReason]).toEqual(['refunded', 'stale_reservation']);
+  });
 });

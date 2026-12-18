@@ -276,6 +276,8 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
 
   let financialEffectApplied = false;
   let transaction;
+  // Every return below awaits: a returned, un-awaited write that rejects skips this catch, and the session is left
+  // 'processing' with its lease unreleased (PL-04).
   try {
     transaction = await paymentProvider
       .providerForSession(paymentSession)
@@ -283,7 +285,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
     if (!validateTransactionForSession(paymentSession, transaction)) {
       if (transaction && isPaidTransaction(transaction)) {
         const amount = Number(transaction.requestedAmount ?? transaction.amount ?? 0);
-        return holdForAttention(paymentSession, transaction,
+        return await holdForAttention(paymentSession, transaction,
           `Captured payment did not match this session: expected R${Number(paymentSession.amount).toFixed(2)} ` +
           `${paymentSession.currency || 'ZAR'} for ${paymentSession.reference}, provider reported R${amount.toFixed(2)} ` +
           `${String(transaction.currency || '?').toUpperCase()} for ${transaction.merchant_reference || transaction.reference || '?'}`);
@@ -302,7 +304,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
 
     if (isPaidTransaction(transaction)) {
       if (!(await bindProviderTransaction(paymentSession, transaction))) {
-        return holdForAttention(paymentSession, transaction,
+        return await holdForAttention(paymentSession, transaction,
           `Provider transaction ${providerTransactionId(transaction)} already settled another payment session`);
       }
       let result;
@@ -355,7 +357,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
       const failedStatus = String(transaction?.status || '').toLowerCase().includes('cancel')
         ? 'cancelled'
         : 'failed';
-      return PaymentSession.findOneAndUpdate(
+      return await PaymentSession.findOneAndUpdate(
         {
           _id: paymentSession._id,
           status: 'processing',
@@ -373,7 +375,7 @@ const reconcilePayment = async (reference, webhookPayload = null, options = {}) 
       );
     }
 
-    return releaseProcessingSession(
+    return await releaseProcessingSession(
       paymentSession._id,
       paymentSession.processingStartedAt,
       'pending',

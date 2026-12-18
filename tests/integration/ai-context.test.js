@@ -363,8 +363,10 @@ describe('Ask Guava business context', () => {
     const { owner, cafeId } = await seedTwoLocations();
     const find = jest.spyOn(Forecast, 'find');
     await buildBusinessContext({ cafeId, orgId: owner.user.orgId });
+    // PL-03: availability.status and scheduleSource become the countsTowardAccuracy flag beside accuracy.
     expect(Object.keys(find.mock.results[0].value.projection()).sort()).toEqual([
-      'accuracy', 'date', 'items.itemName', 'items.predictedQty', 'signals', 'totalPredictedRevenue',
+      'accuracy', 'availability.scheduleSource', 'availability.status', 'date', 'items.itemName', 'items.predictedQty',
+      'signals', 'totalPredictedRevenue',
     ]);
   });
 

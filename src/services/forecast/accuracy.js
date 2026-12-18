@@ -1,6 +1,7 @@
 // L-4 (#117): accuracy by week, so the owner can see the model improving. One definition of a scored day, the same as
-// /forecasts/accuracy's headline: accuracy and actuals present, and not a day that was still building history.
+// /forecasts/accuracy's headline: accuracy and actuals present, and a day that counts (accuracyScope.js).
 const Forecast = require('../../models/Forecast.model');
+const { COUNTED_FILTER } = require('./accuracyScope');
 const { addZonedDays, zonedDateKey, zonedDayOfWeek, zonedDayStart } = require('../../utils/timezone');
 
 const WEEKLY_ACCURACY_WEEKS = 12;
@@ -26,7 +27,7 @@ const weeklyAccuracy = async (cafeId, timezone, { weeks = WEEKLY_ACCURACY_WEEKS,
     date: { $gte: firstMonday, $lt: today },
     accuracy: { $exists: true, $ne: null },
     actualsUpdatedAt: { $exists: true, $ne: null },
-    'availability.status': { $ne: 'insufficient_data' },
+    ...COUNTED_FILTER,
   }).select('date origin modelVersion accuracy itemAccuracy').lean();
 
   const byWeek = new Map();

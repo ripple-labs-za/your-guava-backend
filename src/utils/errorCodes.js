@@ -28,6 +28,7 @@ const ERROR_CODES = Object.freeze({
   AI_PROVIDER_UNAVAILABLE: { status: 503, client: true, meaning: 'The AI provider failed or could not be reached; nothing was charged' },
   AI_RATE_LIMITED: { status: 429, client: true, meaning: 'More AI requests in a minute than this user and organisation may make' },
   AI_STREAM_INTERRUPTED: { status: 200, client: true, meaning: 'A streamed answer stopped after it started (SSE error event); it was charged' },
+  AI_UNAVAILABLE: { status: 503, client: true, meaning: 'No AI provider is configured on this server; Ask Guava refuses before any charge' },
   AI_USER_CONCURRENCY_LIMIT: { status: 429, client: true, meaning: 'This user already has the maximum AI requests in progress' },
   AI_USER_DAILY_BUDGET_REACHED: { status: 429, client: true, meaning: 'This user reached the rolling 24-hour AI credit safety limit' },
   ANALYTICS_INVALID_DAYS: { status: 400, client: true, meaning: 'The analytics days parameter is not one of the allowed windows' },

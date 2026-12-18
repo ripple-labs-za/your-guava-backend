@@ -347,6 +347,53 @@ describe('captures that do not match the session (billing-2)', () => {
     expect(duplicate.providerReason).toMatch(/already settled another payment session/i);
     expect((await Organization.findById(owner.user.orgId).lean()).aiCredits.bonus).toBe(500);
   });
+
+  // PL-04 (walk 7, run 2): the provider reported a checkout failed under a transaction id another session already holds.
+  // Recording the failure collides on the unique provider id, and the session was left 'processing' with nothing written.
+  it('does not leave a session processing when recording its failure collides on a provider id another session holds', async () => {
+    await PaymentSession.init();
+    const owner = await createTestUser();
+    const settled = await creditSession(owner, 'pl04-settled');
+    const failing = await creditSession(owner, 'pl04-failing');
+    jest.spyOn(axios, 'get').mockImplementation(async (url) => {
+      const reference = decodeURIComponent(String(url).split('/').pop());
+      return { data: verifyResponse(reference === settled.reference ? 'success' : 'failed', { reference, amountRand: 99, id: 554433 }) };
+    });
+    jest.spyOn(logger, 'error').mockImplementation(() => {});
+    expect((await reconcileOneGatePayment(settled.reference)).status).toBe('paid');
+
+    await reconcileOneGatePayment(failing.reference).catch(() => null);
+
+    // The write's rejection used to skip reconcilePayment's catch (an un-awaited return inside try), so the lease was
+    // never released. Now the catch releases it to pending for the sweeper, and the other session keeps the id.
+    const after = await PaymentSession.findById(failing._id).lean();
+    expect(after.status).toBe('pending');
+    expect(after.processingStartedAt).toBeUndefined();
+    expect(after.providerTransactionId).toBeUndefined();
+    expect((await PaymentSession.findById(settled._id).lean()).providerTransactionId).toBe('554433');
+    expect((await Organization.findById(owner.user.orgId).lean()).aiCredits.bonus).toBe(500);
+  });
+
+  it('releases the lease when holding a capture for attention fails, so the next check can hold it', async () => {
+    const owner = await createTestUser();
+    const session = await creditSession(owner, 'pl04-hold-fails');
+    jest.spyOn(axios, 'get').mockResolvedValue({
+      data: verifyResponse('success', { reference: session.reference, amountRand: 50, id: 667788 }),
+    });
+    jest.spyOn(logger, 'error').mockImplementation(() => {});
+    const original = PaymentSession.findOneAndUpdate.bind(PaymentSession);
+    const holdWrite = jest.spyOn(PaymentSession, 'findOneAndUpdate').mockImplementation((filter, update, ...rest) => (
+      update?.$set?.status === 'needs_attention' && holdWrite.mock.calls.filter(([, u]) => u?.$set?.status === 'needs_attention').length === 1
+        ? Promise.reject(new Error('session write unavailable'))
+        : original(filter, update, ...rest)));
+
+    await expect(reconcileOneGatePayment(session.reference)).rejects.toThrow('session write unavailable');
+    const released = await PaymentSession.findById(session._id).lean();
+    expect([released.status, released.processingStartedAt]).toEqual(['pending', undefined]);
+
+    expect((await reconcileOneGatePayment(session.reference)).status).toBe('needs_attention');
+    expect((await Organization.findById(owner.user.orgId).lean()).aiCredits.bonus).toBe(0);
+  });
 });
 
 describe('card details (billing-10, WS-05-T04)', () => {

@@ -10,9 +10,11 @@ const generate = require('./forecast/generate');
 const actuals = require('./forecast/actuals');
 const accuracy = require('./forecast/accuracy');
 const nightly = require('./forecast/nightly');
+const accuracyScope = require('./forecast/accuracyScope');
 
 module.exports = {
   weeklyAccuracy: accuracy.weeklyAccuracy,
+  ...accuracyScope, // COUNTED_FILTER, DEFAULT_HOURS_CLOSURE, NOT_COUNTED, notCountedReason, accuracyScopeFields
   runNightlyLearning: nightly.runNightlyLearning,
   BACKTEST_BASIS_NOTE: actuals.BACKTEST_BASIS_NOTE,
   FORECAST_MODEL_VERSION: generate.FORECAST_MODEL_VERSION,
