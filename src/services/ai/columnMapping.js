@@ -58,7 +58,7 @@ const mappingCacheSet = (key, value) => {
 };
 
 /**
- * Asks Claude Haiku to propose a column mapping for an unknown CSV format.
+ * Asks Claude to propose a column mapping for an unknown CSV format.
  *
  * @param {string[]} headers
  * @param {object[]} sampleRows up to 5 rows for context

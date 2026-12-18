@@ -42,7 +42,7 @@ workstation; their first run is that pull request.
 - `TRUST_PROXY_HOPS`: whole number 0–5; match actual trusted proxy count (default 1).
 - `BCRYPT_ROUNDS`: may not be below 10 outside development/test (numeric range 4–15).
 - `ANTHROPIC_MODEL` and `AI_MODEL_CHAT`, `AI_MODEL_INSIGHTS`, `AI_MODEL_COLUMN_MAPPING`, `AI_MODEL_MENU_REVIEW`:
-  overrides must be in `src/config/ai.js`'s model catalog; they are optional.
+  leave unset or set to `claude-opus-5-5`. All other model IDs block startup in production.
 - `ANTHROPIC_BASE_URL`: optional, production permits only the official `https://api.anthropic.com` origin.
 
 Optional numeric settings must be whole numbers within `src/config/envSpec.js`'s `NUMERIC_ENV` ranges, with no units.

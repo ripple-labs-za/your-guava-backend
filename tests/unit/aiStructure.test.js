@@ -32,13 +32,11 @@ describe('AI module structure (BE-11-T02)', () => {
     expect(barrel.buildSummaryStats).toBe(ai('prompts').buildSummaryStats);
   });
 
-  it('names the default model in at most one AI module, and only in prompts.js', () => {
-    // BE-11-T02 puts the literal in ai/prompts.js; BE-05-T08 later moves it to src/config/ai.js,
-    // which leaves none here. Either state passes; a copy anywhere else in the AI code fails.
+  it('keeps the model in the shared configuration only', () => {
     const files = ['services/anthropic.service.js', ...AI_MODULES.map((name) => `services/ai/${name}.js`)]
       .filter((file) => fs.existsSync(path.join(SRC, file)));
-    const naming = files.filter((file) => read(file).includes('claude-haiku-4-5-20251001'));
-    expect(naming.filter((file) => file !== 'services/ai/prompts.js')).toEqual([]);
+    const naming = files.filter((file) => read(file).includes('claude-opus-5-5'));
+    expect(naming).toEqual([]);
   });
 
   it('reads every text block of a response, and tolerates a response with none', () => {
