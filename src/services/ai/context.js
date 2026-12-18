@@ -156,6 +156,11 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
   const today = zonedDayStart(now, activeTimezone);
   const todayKey = zonedDateKey(today, activeTimezone);
   const ninetyDaysAgo = addZonedDays(today, -90, activeTimezone);
+  const last30 = addZonedDays(today, -30, activeTimezone);
+  const last60 = addZonedDays(today, -60, activeTimezone);
+  const unitsBetween = (start, end) => ({ $sum: { $cond: [
+    { $and: [{ $gte: ['$date', start] }, { $lt: ['$date', end] }] }, '$items.quantity', 0,
+  ] } });
   const forecastRangeEnd = addZonedDays(today, 7, activeTimezone);
   const eventRangeEnd = addZonedDays(today, 30, activeTimezone);
 
@@ -240,6 +245,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
           { $match: DEMAND_LINE_MATCH },
           { $group: {
             _id: '$items.name', quantity: { $sum: '$items.quantity' },
+            recent: unitsBetween(last30, today), prior: unitsBetween(last60, last30),
             revenue: { $sum: { $multiply: ['$items.quantity', { $ifNull: ['$items.unitPrice', 0] }] } },
           } },
           { $sort: { quantity: -1 } },
@@ -320,7 +326,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       avgBasket: roundMoney(total.transactions > 0 ? total.grossSales / total.transactions : 0),
       firstDate: total.firstDate ? zonedDateTimeLabel(total.firstDate, activeTimezone) : null,
       lastDate: total.lastDate ? zonedDateTimeLabel(total.lastDate, activeTimezone) : null,
-      contextWindow: 'Location, item, day, hour, and payment aggregates use the last 90 days. The daily series is capped to the newest 120 location-days. Recent transaction samples are capped at 25 rows and 40 items per row. Conversation history is capped to the last 10 messages, and each message is capped to its first 4000 characters — if a question was longer than that, say so rather than answering as if you had seen all of it.'
+      contextWindow: 'Location, item, day, hour, and payment aggregates use the last 90 days. The daily series is capped to the newest 120 location-days. Each answer uses selected aggregates and up to one prior exchange. The current question is capped at 4000 characters. Earlier messages are capped at 600 characters each.'
         + (hourUnknownCount > 0
           ? ` ${hourUnknownCount === 1 ? '1 sale in the last 90 days came from an export' : `${hourUnknownCount} sales in the last 90 days came from exports`} with dates but no times; the hour pattern leaves ${hourUnknownCount === 1 ? 'it' : 'them'} out, so do not describe ${hourUnknownCount === 1 ? 'its hour' : 'their hours'}.`
           : ''),
@@ -336,6 +342,9 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       revenue: roundMoney(row.revenue),
       transactions: row.transactions,
     })),
+    // Only compare products observed in both windows. A missing row may be an unmapped item.
+    leadingItemChanges30d: topItems.filter(item => item.recent > 0 && item.prior > 0)
+      .map(item => ({ name: item._id, units: item.recent, previousUnits: item.prior, change: item.recent - item.prior })),
     topItems90d: topItems.map((item) => ({
       name: item._id,
       quantity: item.quantity,

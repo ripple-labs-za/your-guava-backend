@@ -158,7 +158,7 @@ describe('Ask Guava prompt hardening', () => {
       .post('/api/forecasts/insights/chat')
       .set('Authorization', `Bearer ${owner.token}`)
       .set('Idempotency-Key', 'fence-escape-chat')
-      .send({ messages: [{ role: 'user', content: 'How is staffing looking?' }] });
+      .send({ messages: [{ role: 'user', content: 'What sold best?' }] });
 
     expect(response.status).toBe(200);
     const prompt = mockAnthropicMessageCreate.mock.calls[0][0].messages.map(blockText).join('\n');
@@ -209,13 +209,13 @@ describe('Ask Guava prompt hardening', () => {
       .post('/api/forecasts/insights/chat')
       .set('Authorization', `Bearer ${owner.token}`)
       .set('Idempotency-Key', 'hostile-context-chat')
-      .send({ messages: [{ role: 'user', content: 'How is staffing looking?' }] });
+      .send({ messages: [{ role: 'user', content: 'What sold best?' }] });
 
     expect(response.status).toBe(200);
     const contextBlock = blockText(mockAnthropicMessageCreate.mock.calls[0][0].messages[0]);
-    // Sanity: the hostile text really did reach the context in every position.
+    // Only the relevant product aggregate survives. Event notes, aliases and raw receipts stay private.
     expect(contextBlock).toContain('onerror=alert(1)');
-    expect(contextBlock.split('onerror=alert(1)').length - 1).toBeGreaterThanOrEqual(4);
+    expect(contextBlock.split('onerror=alert(1)').length - 1).toBe(1);
     // The only angle brackets in the whole block are the fence's own.
     const brackets = contextBlock.match(/[<>]/g) || [];
     expect(brackets).toHaveLength(4);

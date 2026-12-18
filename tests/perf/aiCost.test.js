@@ -55,16 +55,19 @@ describe('AI tools cost', () => {
     expect(second.counts['transactions.find'] || 0).toBe(0);
   });
 
-  it('C2: a large context is sent compact, at most 80% of its pretty size, and the fence stays unforgeable', async () => {
+  it('C2: a large context is reduced to a focused selection, and the fence stays unforgeable', async () => {
     const owner = await createTestUser();
     await seedTransactions(owner.user.activeCafeId, { days: 120, perDay: 40, menu: BIG_MENU });
     await rebuildItemsForCafe(owner.user.activeCafeId); // the context's menu and review lists come from the items
     mockAnthropicMessageCreate.mockResolvedValue(textAnswer('Saturdays lead.'));
     expect((await ask(owner.token, 'c2-large')).status).toBe(200);
     const inner = sentContext();
-    expect(inner.length).toBeGreaterThanOrEqual(ai.COMPACT_MIN_CHARS); // precondition: this seed is "large"; grow it if not
+    const full = await ai.buildBusinessContext({ cafeId: owner.user.activeCafeId, orgId: owner.user.orgId });
+    expect(JSON.stringify(full).length).toBeGreaterThanOrEqual(ai.COMPACT_MIN_CHARS);
+    expect(inner).not.toMatch(/recentTransactions|menuItems/);
+    expect(inner.length).toBeLessThan(2400);
     expect(inner).not.toMatch(/\n {2}"/);
-    expect(inner.length).toBeLessThanOrEqual(0.8 * JSON.stringify(JSON.parse(inner), null, 2).length);
+    expect(inner.length).toBeLessThanOrEqual(0.8 * JSON.stringify(full).length);
     expect(inner).not.toMatch(/[<>]/);
   });
 

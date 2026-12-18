@@ -3,9 +3,9 @@
 const { withUsageDiagnostics } = require('../usage.service');
 const { createAnthropicClient, withAnthropicErrors, responseText } = require('../anthropicClient.service');
 const {
-  contextBlockJson, missingChatKeyResponse, TRUNCATED_ANSWER_MARKER, CHAT_SYSTEM_PROMPT,
+  missingChatKeyResponse, TRUNCATED_ANSWER_MARKER,
 } = require('./prompts');
-const { PREP_SYSTEM, prepContext } = require('./prep');
+const { focusedRequest } = require('./focus');
 const { providerDiagnostics } = require('./json');
 const { requestSettings } = require('../../config/ai');
 const Cafe = require('../../models/Cafe.model');
@@ -123,43 +123,33 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
 
   const context = await buildBusinessContext({ cafeId, orgId, authorizedCafeIds });
 
-  const prep = prepContext(context, cleanedMessages);
-
-  // The context is tens of KB and barely changes between turns; the operator's
-  // question is a line of text that changes every turn. Prompt caching is a
-  // prefix match rendered tools -> system -> messages, so gluing the context on
-  // to the newest user turn (as this did) guaranteed a 0% cache hit rate and
-  // re-billed the whole payload at full input price on every answer. Leading
-  // with the context behind a cache breakpoint makes the prefix stable, and it
-  // also makes messages[0] structurally a user turn no matter what the client
-  // sends. It stays in the user channel on purpose: this is attacker-influenced
-  // POS text and must never carry system-prompt authority.
+  const { system, json, standalone } = focusedRequest(context, cleanedMessages);
+  // Keep POS records in the user channel and outside the conversation.
+  // Use the same subset and cache boundary for streaming and ordinary chat.
+  const history = cleanedMessages.slice(standalone ? -1 : -3);
+  while (history[0].role !== 'user') history.shift();
   const requestMessages = [
     {
       role: 'user',
       content: [
         {
           type: 'text',
-          text: `<untrusted_business_context>\n${contextBlockJson(prep || context)}\n</untrusted_business_context>`,
+          text: `<untrusted_business_context>\n${json}\n</untrusted_business_context>`,
           cache_control: { type: 'ephemeral' },
         },
       ],
     },
-    ...cleanedMessages,
+    ...history.map((message, index) => index === history.length - 1 ? message
+      : { ...message, content: message.content.slice(0, 600) }),
   ];
 
   return {
     context,
-    contextStats: prep ? {
-      transactionCount: 0, locations: 1, topItems: prep.forecastRows.length,
-      forecasts: prep.unavailable ? 0 : 2, menuItemIssues: context.menuItemIssues?.length || 0,
-      contextWindow: 'Active cafe only. Selected increases among items in both daily top tens.',
-    } : buildContextStats(context),
+    contextStats: buildContextStats(context),
     truncatedInput: truncatedMessages > 0,
     request: {
       ...requestSettings('chat'),
-      ...(prep ? { max_tokens: 680 } : {}),
-      system: prep ? PREP_SYSTEM : CHAT_SYSTEM_PROMPT,
+      system,
       messages: requestMessages,
     },
   };

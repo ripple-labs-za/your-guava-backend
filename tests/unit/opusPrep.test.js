@@ -56,11 +56,87 @@ it('escapes untrusted labels and flags unresolved matching', async () => {
   expect(text).not.toContain('UNRELATED');
 });
 
-it('keeps full context for follow-ups and different questions', async () => {
-  const prior = [question, { role: 'assistant', content: 'Check stock.' }];
-  for (const messages of [[...prior, question], [{ role: 'user', content: 'What did I sell?' }]]) {
-    const { request, text } = await build(context(), messages);
-    expect(text).toContain('UNRELATED');
-    expect(request.max_tokens).toBe(5600);
-  }
+const user = content => ({ role: 'user', content });
+const prior = [question, { role: 'assistant', content: 'Check stock.' }];
+it('narrows a follow-up and never substitutes zero for a missing baseline', async () => {
+  const { text, body } = await build(context(), [...prior, user('What about croissants?')]);
+  expect(text).not.toMatch(/UNRELATED|Latte|Flat White/);
+  expect(body.forecastRows).toEqual([{ product: 'Croissant', forecast: 18, increase: 7 }]);
+  const tea = await build(context(), [...prior, user('What about Tea?')]);
+  expect(tea.body.unavailable).toBeTruthy();
+  expect(tea.body.forecastRows).toEqual([]);
+});
+
+it('compares completed days only, and withholds a delta across a gap', async () => {
+  const c = context();
+  c.dailyRevenue90d = Array.from({ length: 15 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 18 - i)).toISOString().slice(0, 10),
+    revenue: i === 0 ? 9999 : i <= 7 ? 10 : 5, transactions: 1,
+  }));
+  const ask = [user('How did sales change over the last 7 days?')];
+  const { text, body } = await build(c, ask);
+  expect(body).toMatchObject({ current: { revenue: 70 }, previous: { revenue: 35 }, revenueChange: 35 });
+  expect(text).not.toMatch(/9999|UNRELATED|Croissant/);
+  c.dailyRevenue90d.pop();
+  const gap = await build(c, ask);
+  expect(gap.body.revenueChange).toBeUndefined();
+  expect(gap.body.unavailable).toBeTruthy();
+});
+
+it.each(['Busiest hour?', 'What did I sell?', 'Help', 'What about tomorrow?'])('limits context for %s', async content => {
+  const { request, text } = await build(context(), [user(content)]);
+  expect(text).not.toContain('UNRELATED');
+  expect(request.max_tokens).toBeLessThanOrEqual(680);
+});
+
+it('handles date changes, missing products, and declines with no made-up zero', async () => {
+  const c = context();
+  const tomorrow = await build(c, [user('How many flat whites tomorrow?')]);
+  expect(tomorrow.body.forecasts).toEqual([{ date: '2026-12-19', items: [item('Flat White', 42)] }]);
+  const unknown = await build(c, [user('How many teapots tomorrow?')]);
+  expect(unknown.text).not.toMatch(/predictedQty/);
+  const decline = await build(c, [...prior, user('What about latte?')]);
+  expect(decline.body.forecastRows).toEqual([]);
+  const follow = await build(c, [user('How many flat whites tomorrow?'), prior[1], user('And today?')]);
+  expect(follow.body.forecasts).toEqual([{ date: '2026-12-18', items: [item('Flat White', 25)] }]);
+});
+
+it('never gives a quantity if a required matching item lacks a number', async () => {
+  const c = context();
+  c.upcomingForecasts[1].topItems[0].predictedQty = null;
+  const { body } = await build(c, [...prior, user('And croissants?')]);
+  expect(body.unavailable).toBeTruthy();
+  expect(body.forecastRows).toEqual([]);
+});
+
+it('distinguishes full sales from leading products, timed sales and payment data', async () => {
+  const c = context();
+  c.activeLocationHourPattern90d = [{ hour: 9, transactions: 5 }, { hour: 7, transactions: 8 }];
+  c.activeLocationHourCoverage90d = { transactionsWithoutTime: 3 };
+  const hours = await build(c, [user('Where are my busiest trading windows?')]);
+  expect(hours.body.busiestHours90d[0].hour).toBe(7);
+  expect(hours.body.excluded.transactionsWithoutTime).toBe(3);
+  c.paymentMethods90d = [{ method: 'Card', transactions: 51 }];
+  expect((await build(c, [user('Card payments?')])).body.paymentMethods90d).toEqual(c.paymentMethods90d);
+  expect((await build(c, [user('How are sales?')])).body.summary90d.transactionCount).toBe(800);
+});
+
+it('does not pass unrelated answer text back for a product-specific prep follow-up', async () => {
+  const { request } = await build(context(), [question, { role: 'assistant', content: 'Flat White 42, Croissant 18' },
+    user('What about croissants?')]);
+  expect(JSON.stringify(request)).not.toContain('Flat White');
+  expect(request.messages.at(-1).content).toBe('What about croissants?');
+});
+
+it('selects only the requested weekday after a prep question', async () => {
+  const c = context();
+  c.upcomingForecasts.push({ date: '2026-12-20', dayOfWeek: 'Sunday', status: 'closed', topItems: [] });
+  const { body } = await build(c, [...prior, user('And Sunday?')]);
+  expect(body.forecasts).toEqual([{ date: '2026-12-20', unavailable: 'Closed' }]);
+});
+
+it('never reports unrelated leaders for an unknown item on a named date', async () => {
+  const { text } = await build(context(), [user('How many muffins for 2026-12-19?')]);
+  expect(text).toContain('unavailable');
+  expect(text).not.toContain('Latte');
 });
