@@ -61,6 +61,18 @@ afterEach(async () => {
 });
 
 describe('AI column mapping on upload', () => {
+  it('refuses an empty spreadsheet before storage or paid matching', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    const { xlsxWith } = require('../helpers/xlsx');
+    const r = await request.post('/api/transactions/upload').set('Authorization', `Bearer ${owner.token}`)
+      .field('mappingCreditLimit', '10').attach('file', xlsxWith([['Moment', 'Things bought', 'Paid']]), 'empty.xlsx');
+    expect(r.status).toBe(400);
+    expect(mockR2Files.size).toBe(0);
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+    expect(await UsageLedger.countDocuments({})).toBe(0);
+  });
+
   it('charges nothing by default or on a mismatched credit limit', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const { token } = await createTestUser();

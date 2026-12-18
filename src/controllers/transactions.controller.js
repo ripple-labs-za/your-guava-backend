@@ -149,6 +149,16 @@ const upload = async (req, res, next) => {
       });
     }
 
+    // Preview is produced by the parser for both CSV and Excel. No rows means
+    // no file to stage, no mapping to approve and no possible provider charge.
+    if (!sampleRows.length) {
+      await cleanupLocalFile(filePath);
+      return res.status(400).json({
+        success: false,
+        message: 'No transaction rows found. Export sales with at least one receipt and choose the new file.',
+      });
+    }
+
     // Stage to R2
     const r2Key = `uploads/${cafeId}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safeStorageName}`;
     try {

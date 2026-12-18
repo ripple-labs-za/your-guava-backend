@@ -298,18 +298,10 @@ describe('Uploads API', () => {
         .set('Authorization', `Bearer ${token}`)
         .attach('file', Buffer.from('Date,Items,Total\n'), 'empty.csv');
 
-      expect(stage.status).toBe(200);
-
-      const res = await request
-        .post(`/api/uploads/${stage.body.uploadId}/confirm`)
-        .set('Authorization', `Bearer ${token}`)
-        .send({
-          columnMapping: { date: 'Date', items: 'Items', total: 'Total' },
-          itemsMode: 'packed',
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/no transaction rows/i);
+      expect(stage.status).toBe(400);
+      expect(stage.body.message).toMatch(/no transaction rows/i);
+      expect(await Upload.countDocuments({})).toBe(0);
+      expect(mockR2Files.size).toBe(0);
     });
 
     it('returns 400 when no approved transaction rows are present', async () => {
