@@ -26,7 +26,7 @@ const { DEMAND_LINE_MATCH } = require('../utils/demand');
 const { canSpendCredits } = require('../middleware/rbac.middleware');
 const { activeCafeId } = require('../utils/tenancy');
 
-const { FEATURE_COSTS } = require('../services/usage/meter');
+const { FEATURE_COSTS } = require('../services/usage.service');
 const MIN_HEADER_COUNT = 2;
 
 // Suggestions only. Exact local matches still go through owner review.
