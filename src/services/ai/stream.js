@@ -79,10 +79,8 @@ const streamBusinessChatResponse = async ({
     authorizedCafeIds,
     messages,
   });
-  if (built.localResult) {
-    onDelta(built.localResult.answer);
-    return built.localResult;
-  }
+  // The meter commits free answers before running the paid callback.
+  if (built.localResult) throw new Error('A local answer cannot run as a paid request');
   const { request, contextStats, truncatedInput } = built;
   const client = createAnthropicClient();
   const startedAt = Date.now();

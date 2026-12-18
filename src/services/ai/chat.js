@@ -121,7 +121,7 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
     throw err;
   }
 
-  const context = await buildBusinessContext({ cafeId, orgId, authorizedCafeIds });
+  const context = await buildBusinessContext({ cafeId, orgId, authorizedCafeIds, forChat: true });
 
   const { system, json, standalone, localAnswer } = focusedRequest(context, cleanedMessages);
   // Keep POS records in the user channel and outside the conversation.
@@ -178,9 +178,8 @@ const generateBusinessChatResponse = async ({
     authorizedCafeIds,
     messages,
   });
-  if (built.localResult) {
-    return built.localResult;
-  }
+  // The meter commits free answers before running the paid callback.
+  if (built.localResult) throw new Error('A local answer cannot run as a paid request');
   const { request, contextStats, truncatedInput } = built;
   const client = createAnthropicClient();
 

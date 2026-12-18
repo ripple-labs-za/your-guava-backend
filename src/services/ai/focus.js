@@ -27,8 +27,7 @@ function productsIn(ctx, text) {
     && words(other).includes(words(name))));
 }
 
-// The source is capped to the most recent 120 location-days. Never compare a
-// partial window against a full one, or count a missing day as zero sales.
+// Never compare a partial window against a full one or count a missing day as zero sales.
 function completedPeriods(ctx, days, compare) {
   const today = ctx.currentDate.date;
   const period = end => {

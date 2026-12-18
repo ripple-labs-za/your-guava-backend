@@ -71,7 +71,8 @@ let contextResetGeneration = 0;
 const cafeGenerations = new Map();
 const orgGenerations = new Map();
 let contextBuilds = 0;
-const contextCacheKey = ({ cafeId, orgId, authorizedCafeIds }) => JSON.stringify([
+const contextCacheKey = ({ cafeId, orgId, authorizedCafeIds, forChat }) => JSON.stringify([
+  forChat,
   String(orgId || ''), String(cafeId),
   Array.isArray(authorizedCafeIds) ? [...new Set(authorizedCafeIds.map(String))].sort() : null,
 ]);
@@ -115,7 +116,7 @@ onApiCacheCleared(({ cafeId, orgId }) => {
 });
 const _resetBusinessContextCache = () => invalidateBusinessContext();
 
-const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
+const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds, forChat = false }) => {
   const scopedCafeIds = Array.isArray(authorizedCafeIds)
     ? [...new Set(authorizedCafeIds.map(String))]
     : null;
@@ -123,7 +124,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
     throw cafeAccessError();
   }
 
-  const key = contextCacheKey({ cafeId, orgId, authorizedCafeIds });
+  const key = contextCacheKey({ cafeId, orgId, authorizedCafeIds, forChat });
   const cached = readCachedContext(key);
   if (cached) return cached;
   const generation = contextGeneration;
@@ -148,6 +149,9 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
     : activeCafe ? [activeCafe] : [];
 
   const cafeIds = cafes.map((cafe) => cafe._id);
+  // A 30-day comparison needs 60 completed dates at every authorised café.
+  // Keep two extra dates for today and locations already into tomorrow.
+  const dailyLimit = forChat ? Math.max(120, 62 * cafeIds.length) : 120;
   const cafeNameById = new Map(cafes.map((cafe) => [cafe._id.toString(), cafe.name]));
   const activeCafeId = activeCafe?._id || cafeId;
   const activeTimezone = safeTimezone(activeCafe.timezone);
@@ -235,7 +239,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
             locationOrder: { $indexOfArray: [cafeIds, '$_id.cafeId'] },
           } },
           { $sort: { '_id.date': -1, locationOrder: 1 } },
-          { $limit: 120 },
+          { $limit: dailyLimit },
         ],
       } },
     ]),
@@ -326,7 +330,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       avgBasket: roundMoney(total.transactions > 0 ? total.grossSales / total.transactions : 0),
       firstDate: total.firstDate ? zonedDateTimeLabel(total.firstDate, activeTimezone) : null,
       lastDate: total.lastDate ? zonedDateTimeLabel(total.lastDate, activeTimezone) : null,
-      contextWindow: 'Location, item, day, hour, and payment aggregates use the last 90 days. The daily series is capped to the newest 120 location-days. Each answer uses selected aggregates and up to one prior exchange. The current question is capped at 4000 characters. Earlier messages are capped at 600 characters each.'
+      contextWindow: 'Location, item, day, hour, and payment aggregates use the last 90 days. The daily series is capped to the newest ' + dailyLimit + ' location-days. Each answer uses selected aggregates and up to one prior exchange. The current question is capped at 4000 characters. Earlier messages are capped at 600 characters each.'
         + (hourUnknownCount > 0
           ? ` ${hourUnknownCount === 1 ? '1 sale in the last 90 days came from an export' : `${hourUnknownCount} sales in the last 90 days came from exports`} with dates but no times; the hour pattern leaves ${hourUnknownCount === 1 ? 'it' : 'them'} out, so do not describe ${hourUnknownCount === 1 ? 'its hour' : 'their hours'}.`
           : ''),
