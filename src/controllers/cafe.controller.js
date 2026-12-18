@@ -212,7 +212,7 @@ const updateMe = async (req, res, next) => {
     const cafe = await Cafe.findOneAndUpdate(
       { _id: activeCafeId(req), orgId: req.user.orgId },
       update,
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
 
     if (!cafe) {
@@ -260,7 +260,7 @@ const clearSavedMapping = async (req, res, next) => {
     const cafe = await Cafe.findOneAndUpdate(
       { _id: activeCafeId(req), orgId: req.user.orgId },
       { $unset: { savedColumnMapping: '' } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!cafe) return res.status(404).json({ success: false, message: 'Cafe not found' });
     return res.status(200).json({ success: true, savedColumnMapping: null });

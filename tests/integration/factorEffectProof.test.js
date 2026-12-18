@@ -106,7 +106,7 @@ beforeEach(async () => {
   await Organization.findByIdAndUpdate(user.orgId, { plan: 'pro' });
   cafe = await Cafe.findOneAndUpdate({}, {
     $set: { tradingHours: OPEN_ALL_WEEK, 'location.lat': -33.92, 'location.lng': 18.42, 'location.city': 'Cape Town' },
-  }, { new: true });
+  }, { returnDocument: 'after' });
   target = pickTarget();
   await seedHistory();
 });

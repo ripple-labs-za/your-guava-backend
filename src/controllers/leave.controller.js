@@ -187,7 +187,7 @@ const cancel = async (req, res, next) => {
           ...(reason ? { cancelReason: reason } : {}),
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!leaveRequest) {
       const existing = await LeaveRequest.findOne({ _id: id, cafeId }).select('status').lean();
@@ -210,7 +210,7 @@ const reject = async (req, res, next) => {
     const leaveRequest = await LeaveRequest.findOneAndUpdate(
       { _id: id, cafeId, status: 'pending' },
       { $set: { status: 'rejected' } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!leaveRequest) {
       const existing = await LeaveRequest.findOne({ _id: id, cafeId }).select('status').lean();

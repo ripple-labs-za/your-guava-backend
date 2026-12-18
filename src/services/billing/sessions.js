@@ -120,7 +120,7 @@ const initializeHostedPaymentSession = async (paymentSession, org) => {
         },
         $unset: { failedAt: 1, providerReason: 1 },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     return ready || PaymentSession.findById(paymentSession._id);
   } catch (error) {
@@ -138,7 +138,7 @@ const initializeHostedPaymentSession = async (paymentSession, org) => {
           providerReason: String(error.message || 'Checkout initialization failed').slice(0, 500),
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     // A newer request may have reclaimed an expired initialization lease. The
     // older worker must not overwrite that attempt with its own result.
@@ -227,7 +227,7 @@ const createHostedPaymentSession = async ({
         $unset: { failedAt: 1, providerReason: 1 },
         $inc: { initializationAttempts: 1 },
       },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!paymentSession) return PaymentSession.findById(existing._id);
   }

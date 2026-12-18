@@ -14,7 +14,7 @@ const lockActiveStaff = async ({ cafeId, staffId, session }) => {
   const staff = await Staff.findOneAndUpdate(
     { _id: staffId, cafeId, isActive: true },
     { $inc: { rosterRevision: 1 } },
-    { session, new: true, timestamps: false }
+    { session, returnDocument: 'after', timestamps: false }
   )
     .select('name')
     .lean();

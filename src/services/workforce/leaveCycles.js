@@ -88,7 +88,7 @@ const usedDaysInCycle = async ({ cafeId, staffId, type, window, session = null }
 // transaction. Two transactions that increment the same document write-conflict,
 // and withTransaction retries the loser, which then sees the winner's commit.
 const lockLeaveBalance = ({ staffId, cafeId, session }) =>
-  LeaveBalance.findOneAndUpdate({ staffId, cafeId }, { $inc: { revision: 1 } }, { session, new: true, timestamps: false }).lean();
+  LeaveBalance.findOneAndUpdate({ staffId, cafeId }, { $inc: { revision: 1 } }, { session, returnDocument: 'after', timestamps: false }).lean();
 
 const assertWithinCycle = ({ window, end, staffName }) => {
   if (!window || new Date(end).getTime() <= window.end.getTime()) return;

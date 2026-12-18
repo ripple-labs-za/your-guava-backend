@@ -229,7 +229,7 @@ describe('Ask Guava business context', () => {
       cafeId: london._id, receiptId: `dst-${i}`, date: new Date(date), status: 'approved', total: 10,
       hour: 23, dayOfWeek: 1, items: [{ name: 'Coffee', quantity: 1, unitPrice: 10 }],
     })));
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
     jest.setSystemTime(new Date('2026-04-03T12:00:00Z'));
     const context = await buildBusinessContext({ cafeId, orgId: owner.user.orgId });
     expect(context.dailyRevenue90d.map((row) => row.date)).toEqual(['2026-03-28', '2026-03-30']);
@@ -289,7 +289,7 @@ describe('Ask Guava business context', () => {
     const args = { cafeId, orgId: owner.user.orgId };
     const aggregate = jest.spyOn(Transaction, 'aggregate');
     // Real IO with only Date mocked: Mongo connection timers must keep running.
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'hrtime'] });
     jest.setSystemTime(new Date('2026-10-17T21:59:00Z'));
     const first = await buildBusinessContext(args);
     const cold = aggregate.mock.calls.length;

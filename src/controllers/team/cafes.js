@@ -77,7 +77,7 @@ const addCafe = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: owner.orgId },
         { $set: { updatedAt: new Date() }, $inc: { __v: 1 } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) {
         const error = new Error('Organization not found');
@@ -159,7 +159,7 @@ const archiveCafe = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: req.user.orgId },
         { $set: { updatedAt: new Date() }, $inc: { __v: 1 } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) throw httpError(404, 'Organization not found');
       plan = org.plan;
@@ -243,7 +243,7 @@ const restoreCafe = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: req.user.orgId },
         { $set: { updatedAt: new Date() }, $inc: { __v: 1 } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) throw httpError(404, 'Organization not found');
       const cafe = await Cafe.findOne({ _id: cafeId, orgId: req.user.orgId, archivedAt: { $ne: null } }).session(session);

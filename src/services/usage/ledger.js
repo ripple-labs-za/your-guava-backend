@@ -114,7 +114,7 @@ const createMeteredReservation = async ({ idempotencyKey, credits, ...payload })
             $unset: { completedAt: 1, recoveryReason: 1 },
             $inc: { replayCount: 1 },
           },
-          { new: true, session, runValidators: true }
+          { returnDocument: 'after', session, runValidators: true }
         );
         if (!ledger) throw usageReplayError(existing);
       } else {
@@ -211,7 +211,7 @@ const finishUsage = (ledger, status, { resultPayload, providerDiagnostics, recov
         ...(recoveryReason ? { recoveryReason } : {}),
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
 /**
@@ -237,7 +237,7 @@ const commitAfterLeaseBreach = async (ledger, orgId, { resultPayload, providerDi
         ...(providerDiagnostics !== undefined ? { providerDiagnostics } : {}),
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!claimed) return null;
 
@@ -249,7 +249,7 @@ const commitAfterLeaseBreach = async (ledger, orgId, { resultPayload, providerDi
     return UsageLedger.findOneAndUpdate(
       { _id: claimed._id, status: 'committed' },
       { $set: { recoveryReason: 'lease_breach_uncharged' } },
-      { new: true }
+      { returnDocument: 'after' }
     );
   }
   return UsageLedger.findOneAndUpdate(
@@ -260,7 +260,7 @@ const commitAfterLeaseBreach = async (ledger, orgId, { resultPayload, providerDi
         creditWindowResetAt: asDate(recharge.org.aiCredits?.resetAt),
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 };
 
@@ -297,7 +297,7 @@ const refundAndFinishUsage = async ({
           expectedResetAt,
           conditionalIncluded: true,
         }),
-        { new: true, session }
+        { returnDocument: 'after', session, updatePipeline: true }
       );
 
       const finished = await UsageLedger.updateOne(
@@ -337,7 +337,7 @@ const recoverStaleUsageReservation = async (ledgerId, staleBefore) => {
           ],
         },
         { $set: { status: 'recovering' } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!ledger) return;
 
@@ -349,7 +349,7 @@ const recoverStaleUsageReservation = async (ledgerId, staleBefore) => {
           expectedResetAt: asDate(ledger.creditWindowResetAt),
           conditionalIncluded: true,
         }),
-        { new: true, session }
+        { returnDocument: 'after', session, updatePipeline: true }
       );
       const finished = await UsageLedger.updateOne(
         { _id: ledger._id, status: 'recovering' },

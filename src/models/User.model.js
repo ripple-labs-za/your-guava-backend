@@ -72,15 +72,14 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ orgId: 1 });
 
-userSchema.pre('save', async function hashChangedPassword(next) {
-  if (!this.isModified('password')) return next();
+userSchema.pre('save', async function hashChangedPassword() {
+  if (!this.isModified('password')) return;
   // verifyEmail stores the hash taken at registration; hashing it again would lock the owner out (identity-13).
   if (this.$locals.passwordIsHash) {
-    if (!BCRYPT_HASH_RE.test(this.password)) return next(new Error('A pre-hashed password must be a bcrypt hash'));
-    return next();
+    if (!BCRYPT_HASH_RE.test(this.password)) throw new Error('A pre-hashed password must be a bcrypt hash');
+    return;
   }
   this.password = await hashPassword(this.password);
-  return next();
 });
 
 userSchema.methods.comparePassword = async function (candidatePassword) {

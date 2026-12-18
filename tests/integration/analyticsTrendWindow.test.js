@@ -57,7 +57,7 @@ describe('GET /api/analytics/revenue trend window', () => {
   it('does not invent a Sunday closure when a Sunday-trading cafe has no saved hours', async () => {
     const Cafe = require('../../src/models/Cafe.model');
     const { revenueTrend } = require('../../src/services/analytics/trend');
-    const cafe = await Cafe.findByIdAndUpdate(cafeId, { tradingHours: [] }, { new: true });
+    const cafe = await Cafe.findByIdAndUpdate(cafeId, { tradingHours: [] }, { returnDocument: 'after' });
     const docs = [];
     for (let day = '2026-10-01'; day <= '2026-10-17'; day = shift(day, 1)) {
       docs.push(flatDay(cafeId, day));

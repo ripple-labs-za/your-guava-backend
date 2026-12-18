@@ -93,7 +93,7 @@ const inviteManager = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: owner.orgId },
         { $set: { updatedAt: new Date() }, $inc: { __v: 1 } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) {
         const error = new Error('Organization not found');
@@ -335,7 +335,7 @@ const acceptInvitation = async (req, res, next) => {
           $set: { updatedAt: new Date() },
           $inc: { __v: 1 },
         },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) throw invitationError();
 
@@ -347,7 +347,7 @@ const acceptInvitation = async (req, res, next) => {
           expiresAt: { $gt: new Date() },
         },
         { $set: { status: 'accepting' } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!invitation) throw invitationError();
 
@@ -451,7 +451,7 @@ const resendInvitation = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: owner.orgId, ownerId: owner._id },
         { $set: { updatedAt: new Date() }, $inc: { __v: 1 } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) throw invitationError(404, 'Invitation not found');
 
@@ -572,7 +572,7 @@ const revokeInvitation = async (req, res, next) => {
           status: { $in: ['pending', 'expired'] },
         },
         { $set: { status: 'revoked', revokedAt: new Date() } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!invitation) return;
       await recordAccessAudit({

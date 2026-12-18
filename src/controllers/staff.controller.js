@@ -137,7 +137,7 @@ const update = async (req, res, next) => {
       // The portal deactivates with { isActive: false } alone, which leaves nothing to $set.
       staff = Object.keys(changes).length === 0
         ? await Staff.findOne({ _id: id, cafeId }).session(session)
-        : await Staff.findOneAndUpdate({ _id: id, cafeId }, { $set: changes }, { new: true, runValidators: true, session });
+        : await Staff.findOneAndUpdate({ _id: id, cafeId }, { $set: changes }, { returnDocument: 'after', runValidators: true, session });
     });
 
     if (!staff) {

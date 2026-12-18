@@ -132,7 +132,7 @@ const refreshCreditWindow = async (orgId, now = new Date(), attempts = 0) => {
   const updated = await Organization.findOneAndUpdate(
     { _id: org._id, __v: org.__v },
     { $set: set, $inc: { __v: 1 } },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   if (updated) return updated;
   if (attempts >= 2) return Organization.findById(orgId);
@@ -233,7 +233,7 @@ const reserveCreditsAtomic = async (orgId, requested, now, session) => {
         },
       },
     ],
-    { new: false, ...(session ? { session } : {}) }
+    { updatePipeline: true, returnDocument: 'before', ...(session ? { session } : {}) }
   );
 
   if (!before) return null;

@@ -69,7 +69,7 @@ const claimRun = async (key, now) => {
         { status: 'running', startedAt: { $lt: new Date(now.getTime() - STALE_RUNNING_MS) } },
       ] },
       { $set: { status: 'running', startedAt: now, finishedAt: null, error: null, retryAfter: null }, $inc: { attempts: 1 } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     return Boolean(claimed);
   } catch (error) {

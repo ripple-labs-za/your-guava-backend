@@ -40,7 +40,7 @@ const SIGNAL_RETRY_AFTER_MS = 15 * 60 * 1000;
 const invalidatePlanningForecasts = async (cafeId, { from, timezone, session } = {}) => {
   const cafe = await Cafe.findOneAndUpdate(
     { _id: cafeId }, { $inc: { forecastInputsVersion: 1 } },
-    { new: true, projection: { timezone: 1, forecastInputsVersion: 1 }, ...(session ? { session } : {}) }
+    { returnDocument: 'after', projection: { timezone: 1, forecastInputsVersion: 1 }, ...(session ? { session } : {}) }
   ).lean();
   if (!cafe) return { deletedCount: 0, inputsVersion: null };
   const zone = safeTimezone(timezone || cafe.timezone);
@@ -640,7 +640,7 @@ const buildAndSaveForecast = async (cafeId, target, context, inputs, options = {
   const filter = existingForecast ? { _id: existingForecast._id, ...versionGuard } : { cafeId, date: target, ...versionGuard };
   let forecast;
   try {
-    forecast = await Forecast.findOneAndUpdate(filter, update, { upsert: true, new: true });
+    forecast = await Forecast.findOneAndUpdate(filter, update, { upsert: true, returnDocument: 'after' });
   } catch (error) {
     if (error?.code !== 11000) throw error;
     forecast = await Forecast.findOne({ cafeId, date: { $gte: target, $lt: nextTarget } }).sort({ inputsVersion: -1 });

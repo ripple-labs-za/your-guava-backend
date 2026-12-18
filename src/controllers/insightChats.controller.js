@@ -224,7 +224,7 @@ const update = async (req, res, next) => {
     const chat = await InsightChat.findOneAndUpdate(
       chatScope(req, { _id: req.params.id }),
       { $set: updates },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
 
     if (!chat) {

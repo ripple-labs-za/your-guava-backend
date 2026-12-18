@@ -20,7 +20,7 @@ let token;
 let cafe;
 beforeEach(async () => {
   ({ token } = await createTestUser());
-  cafe = await Cafe.findOneAndUpdate({}, { $set: { timezone: TZ } }, { new: true }).lean();
+  cafe = await Cafe.findOneAndUpdate({}, { $set: { timezone: TZ } }, { returnDocument: 'after' }).lean();
 });
 
 const scored = (date, accuracy, extra = {}) => Forecast.create({

@@ -66,7 +66,7 @@ const upsertPendingRegistration = async (fields) => {
       },
       $setOnInsert: { email: fields.email },
     },
-    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true }
   );
   try {
     return await write();
@@ -165,7 +165,7 @@ const rotateVerification = async (normalizedEmail) => {
       resendCount: { $not: { $gte: MAX_VERIFICATION_RESENDS } },
     },
     { $set: { tokenHash, expiresAt }, $inc: { resendCount: 1 } },
-    { new: false, runValidators: true }
+    { returnDocument: 'before', runValidators: true }
   ).select('+tokenHash');
   if (!previousRegistration) return;
   const registration = {
@@ -235,7 +235,7 @@ const verifyEmail = async (req, res, next) => {
       const counted = await PendingRegistration.findOneAndUpdate(
         { _id: candidate._id, tokenHash },
         { $inc: { verifyAttempts: 1 } },
-        { new: true }
+        { returnDocument: 'after' }
       ).lean();
       const attempts = counted ? counted.verifyAttempts : MAX_VERIFY_PASSWORD_ATTEMPTS;
       if (attempts >= MAX_VERIFY_PASSWORD_ATTEMPTS) {

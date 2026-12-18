@@ -237,7 +237,7 @@ const updateStatus = async (req, res, next) => {
     const improvement = await Improvement.findOneAndUpdate(
       { _id: req.params.id, orgId },
       { $set: update },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!improvement) {
       return res.status(404).json({ success: false, message: 'Improvement not found' });

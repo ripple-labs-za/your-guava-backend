@@ -23,7 +23,7 @@ const deactivateStaff = async ({ cafeId, staffId, actorUserId, now = new Date() 
       const staff = await Staff.findOneAndUpdate(
         { _id: staffId, cafeId },
         { $set: { isActive: false }, $inc: { rosterRevision: 1 } },
-        { session, new: true }
+        { session, returnDocument: 'after' }
       );
       if (!staff) {
         result = null;

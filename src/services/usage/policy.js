@@ -198,21 +198,17 @@ const enforceAiUsagePolicy = async ({ orgId, userId, featureKey, credits }, sess
     ? new mongoose.Types.ObjectId(userId)
     : userId;
 
-  const [userDaily, orgDaily, userConcurrent, orgConcurrent] = await Promise.all([
-    dailyAiCredits({ orgId: policyOrgId, userId: policyUserId }, since, session),
-    dailyAiCredits({ orgId: policyOrgId }, since, session),
-    UsageLedger.countDocuments({
-      orgId: policyOrgId,
-      userId: policyUserId,
-      featureKey: { $in: [...AI_FEATURE_KEYS] },
-      status: { $in: activeStatuses },
-    }).session(session),
-    UsageLedger.countDocuments({
-      orgId: policyOrgId,
-      featureKey: { $in: [...AI_FEATURE_KEYS] },
-      status: { $in: activeStatuses },
-    }).session(session),
-  ]);
+  // These reads share the reservation transaction. Parallel commands can
+  // both try to start it on the same session when there is no idempotency key.
+  const userDaily = await dailyAiCredits({ orgId: policyOrgId, userId: policyUserId }, since, session);
+  const orgDaily = await dailyAiCredits({ orgId: policyOrgId }, since, session);
+  const active = {
+    orgId: policyOrgId,
+    featureKey: { $in: [...AI_FEATURE_KEYS] },
+    status: { $in: activeStatuses },
+  };
+  const userConcurrent = await UsageLedger.countDocuments({ ...active, userId: policyUserId }).session(session);
+  const orgConcurrent = await UsageLedger.countDocuments(active).session(session);
 
   const userUsed = Number(userDaily[0]?.credits) || 0;
   const orgUsed = Number(orgDaily[0]?.credits) || 0;

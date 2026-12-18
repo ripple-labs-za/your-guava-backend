@@ -59,7 +59,7 @@ const confirm = async (req, res, next) => {
       upload = await Upload.findOneAndUpdate(
         { _id: upload._id, cafeId, status: 'completed' },
         { $inc: { 'confirmation.replayCount': 1 } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       // A remap or delete took the upload between the read and this replay; answering from null was a 500 (BE-03-T12).
       if (!upload) {

@@ -262,7 +262,7 @@ const performInsightsRefresh = async ({
     // No upsert: refreshInsights always creates the row before taking the
     // lease, and upserting on a compare-and-swap miss would collide with the
     // unique cafeId index instead of reporting the miss.
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   if (!written) {
     // Someone invalidated this cafe while the provider call was in flight. Keep
@@ -280,7 +280,7 @@ const performInsightsRefresh = async ({
           providerDiagnostics: metered.usage?.providerDiagnostics,
         },
       },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: 'after', runValidators: true }
     );
   }
   return { ...metered, replayed: Boolean(metered.replayed) };
@@ -306,7 +306,7 @@ const claimRefreshLease = async ({ cafeId, token, leaseMs }) => {
       ],
     },
     { $set: { refreshLease: { token, expiresAt: new Date(now.getTime() + leaseMs) } } },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
   return lease?.refreshLease?.token === token;
 };

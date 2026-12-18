@@ -57,7 +57,7 @@ const transferOwnership = async (req, res, next) => {
       const org = await Organization.findOneAndUpdate(
         { _id: req.user.orgId, ownerId: currentOwner._id },
         { $set: { ownerId: target._id, updatedAt: new Date() } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!org) {
         const error = new Error('Ownership changed. Refresh and try again.');

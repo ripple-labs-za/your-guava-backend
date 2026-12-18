@@ -127,7 +127,7 @@ const refresh = async (req, res, next) => {
             lastUsedAt: now,
           },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!rotated) {
         // Tabs share the HttpOnly cookie but not the portal's in-memory refresh

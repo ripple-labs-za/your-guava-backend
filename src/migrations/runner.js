@@ -33,7 +33,7 @@ const acquire = async (migration, { by, leaseMs }) => {
         },
         $inc: { attempts: 1 },
       },
-      { upsert: true, new: true, lean: true }
+      { upsert: true, returnDocument: 'after', lean: true }
     );
   } catch (error) {
     if (error.code === 11000) return null; // another runner holds a live lease
