@@ -1,5 +1,6 @@
 const { EventEmitter } = require('events');
 jest.mock('../../src/services/anthropic.service', () => ({
+  buildBusinessChatRequest: jest.fn().mockResolvedValue({}),
   prepareChatConversation: jest.fn().mockResolvedValue([{ role: 'user', content: 'How are sales?' }]),
   streamBusinessChatResponse: jest.fn(),
 }));

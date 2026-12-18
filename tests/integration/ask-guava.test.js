@@ -72,6 +72,27 @@ afterEach(async () => {
 });
 
 describe('Ask Guava conversation windowing', () => {
+  it('replays the original answer and price even when event records change', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    const cafeId = owner.user.activeCafeId;
+    await seedSales(cafeId);
+    const ask = key => request.post('/api/forecasts/insights/chat')
+      .set('Authorization', 'Bearer ' + owner.token)
+      .set('Idempotency-Key', key)
+      .send({ question: 'What events are coming up?' });
+    mockAnthropicMessageCreate.mockResolvedValue(textAnswer('Market tomorrow.'));
+    const free = await ask('before-event');
+    expect(free.body.charged).toBe(false);
+    await Event.create({ cafeId, name: 'Market', date: new Date(Date.now() + 86_400_000), impact: 'high' });
+    expect((await ask('before-event')).body.answer).toBe(free.body.answer);
+    expect((await ask('after-event')).body.answer).toBe('Market tomorrow.');
+    await Event.deleteMany({ cafeId });
+    expect((await ask('after-event')).body.answer).toBe('Market tomorrow.');
+    expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(1);
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
+  });
+
   it.each(['', '/stream'])('answers a missing forecast locally on %s and replays without a debit', async suffix => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const owner = await createTestUser();
@@ -267,7 +288,7 @@ describe('Ask Guava prompt hardening', () => {
       .post('/api/forecasts/insights/chat')
       .set('Authorization', `Bearer ${owner.token}`)
       .set('Idempotency-Key', 'cached-context-chat')
-      .send({ messages: [{ role: 'user', content: 'How did today go?' }] });
+      .send({ messages: [{ role: 'user', content: 'How are sales?' }] });
 
     expect(response.status).toBe(200);
     const sent = mockAnthropicMessageCreate.mock.calls[0][0];
@@ -276,7 +297,7 @@ describe('Ask Guava prompt hardening', () => {
     expect(sent.messages[0].content[0].cache_control).toEqual({ type: 'ephemeral' });
     // The volatile part -- the operator's question -- must sit after the
     // breakpoint or the cached prefix changes on every turn.
-    expect(blockText(sent.messages[0])).not.toContain('How did today go?');
+    expect(blockText(sent.messages[0])).not.toContain('How are sales?');
 
     const ledger = await UsageLedger.findOne({ idempotencyKey: 'cached-context-chat' }).lean();
     expect(ledger.providerDiagnostics.cacheReadInputTokens).toBe(90);
@@ -340,7 +361,7 @@ describe('Ask Guava streaming cancellation', () => {
     await expect(streamBusinessChatResponse({
       cafeId: owner.user.activeCafeId,
       orgId: owner.user.orgId,
-      messages: [{ role: 'user', content: 'How did today go?' }],
+      messages: [{ role: 'user', content: 'How are sales?' }],
       onDelta: (text) => deltas.push(text),
       signal: controller.signal,
     })).rejects.toMatchObject({ name: 'APIUserAbortError' });

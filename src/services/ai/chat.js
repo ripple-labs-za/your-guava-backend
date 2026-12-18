@@ -123,7 +123,7 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
 
   const context = await buildBusinessContext({ cafeId, orgId, authorizedCafeIds });
 
-  const { system, json, standalone } = focusedRequest(context, cleanedMessages);
+  const { system, json, standalone, localAnswer } = focusedRequest(context, cleanedMessages);
   // Keep POS records in the user channel and outside the conversation.
   // Use the same subset and cache boundary for streaming and ordinary chat.
   const history = cleanedMessages.slice(standalone ? -1 : -3);
@@ -143,9 +143,13 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
       : { ...message, content: message.content.slice(0, 600) }),
   ];
 
+  const contextStats = buildContextStats(context);
   return {
     context,
-    contextStats: buildContextStats(context),
+    contextStats,
+    ...(localAnswer ? { localResult: {
+      answer: localAnswer, generatedAt: new Date(), contextStats, charged: false, credits: 0,
+    } } : {}),
     truncatedInput: truncatedMessages > 0,
     request: {
       ...requestSettings('chat'),
@@ -160,6 +164,7 @@ const generateBusinessChatResponse = async ({
   orgId,
   authorizedCafeIds,
   messages,
+  prepared,
   signal,
   requestId,
 }) => {
@@ -167,12 +172,16 @@ const generateBusinessChatResponse = async ({
     return missingChatKeyResponse();
   }
 
-  const { request, contextStats, truncatedInput } = await buildBusinessChatRequest({
+  const built = prepared ?? await buildBusinessChatRequest({
     cafeId,
     orgId,
     authorizedCafeIds,
     messages,
   });
+  if (built.localResult) {
+    return built.localResult;
+  }
+  const { request, contextStats, truncatedInput } = built;
   const client = createAnthropicClient();
 
   const startedAt = Date.now();

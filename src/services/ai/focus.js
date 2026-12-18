@@ -128,10 +128,30 @@ function focusedContext(ctx, messages) {
   return result({ ...scope, summary90d: { transactionCount, totalRevenue, avgBasket } });
 }
 
+// These messages are derived from server checks, never model output or POS labels.
+function dataGap(records) {
+  if (records.unavailable) {
+    return records.unavailable + (/[.!?]$/.test(records.unavailable) ? '' : '. Check Planning for a current forecast.');
+  }
+  if (records.forecasts?.some(day => day.unavailable)) {
+    return 'Some requested forecasts are unavailable. Check open days and recent sales in Planning.';
+  }
+  if (records.events?.length === 0) return 'No upcoming events are recorded for this café.';
+  if (['busiestHours90d', 'locations90d', 'paymentMethods90d', 'topItems90d'].some(key => records[key]?.length === 0)) {
+    return 'No matching sales records were found. Check your imports in Data Health.';
+  }
+  return null;
+}
+
 function focusedRequest(ctx, messages) {
   const { records, system, standalone } = focusedContext(ctx, messages);
   const json = fencedJson(records);
-  return { system, standalone, json: json.length <= 2400 ? json : fencedJson({ unavailable: 'Too many records. Ask for one product or day.' }) };
+  const gap = json.length > 2400 ? 'Too many records. Ask for one product or day.' : dataGap(records);
+  return {
+    system, standalone,
+    json: json.length <= 2400 ? json : fencedJson({ unavailable: gap }),
+    ...(gap ? { localAnswer: gap + ' No credits used.' } : {}),
+  };
 }
 
 module.exports = { focusedRequest };

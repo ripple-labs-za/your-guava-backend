@@ -18,10 +18,10 @@ const context = () => ({
 });
 async function build(data, messages = [question]) {
   buildBusinessContext.mockResolvedValueOnce(data);
-  const { request } = await buildBusinessChatRequest({ messages });
+  const { request, localResult } = await buildBusinessChatRequest({ messages });
   const text = request.messages[0].content[0].text;
   const body = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  return { request, text, body };
+  return { request, text, body, localResult };
 }
 
 it('precomputes only matched product increases for the prep shortcut, without unrelated sales data', async () => {
@@ -41,7 +41,8 @@ it.each(['closed', 'insufficient_data', 'stale', 'missing'])('does not suggest q
   if (reason === 'stale') c.upcomingForecasts[0].staleDays = 32;
   else if (reason === 'missing') c.upcomingForecasts.shift();
   else c.upcomingForecasts[1].status = reason;
-  const { body } = await build(c);
+  const { body, localResult } = await build(c);
+  expect(localResult).toMatchObject({ charged: false, credits: 0 });
   expect(body.forecastRows).toEqual([]);
   expect(body.unavailable).toBeTruthy();
 });
@@ -139,4 +140,14 @@ it('never reports unrelated leaders for an unknown item on a named date', async 
   const { text } = await build(context(), [user('How many muffins for 2026-12-19?')]);
   expect(text).toContain('unavailable');
   expect(text).not.toContain('Latte');
+});
+
+it.each(['How did today go?', 'How many unicorns tomorrow?', 'Sales for the last 30 days?',
+  'Which hours are busiest?', 'Upcoming events?', 'What sold best?'])('keeps unavailable records free for %s', async text => {
+  const { localResult } = await build(context(), [user(text)]);
+  expect(localResult).toMatchObject({ charged: false, credits: 0, answer: expect.stringMatching(/No credits used/) });
+});
+
+it('leaves a supported prep comparison on the paid path', async () => {
+  expect((await build(context())).localResult).toBeUndefined();
 });
