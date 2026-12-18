@@ -17,7 +17,7 @@ jest.mock('../../src/middleware/rateLimit.middleware', () => {
 });
 
 const supertest = require('supertest');
-const { setup, teardown, clearDB, createTestUser, app } = require('../setup');
+const { setup, teardown, clearDB, createTestUser, createTestManager, app } = require('../setup');
 const Organization = require('../../src/models/Organization.model');
 const UsageLedger = require('../../src/models/UsageLedger.model');
 const { admitAiRequest } = require('../../src/middleware/rateLimit.middleware');
@@ -46,6 +46,7 @@ const aiMapping = {
 const uploadUnfamiliar = (token) => request
   .post('/api/transactions/upload')
   .set('Authorization', `Bearer ${token}`)
+  .field('mappingCreditLimit', '10')
   .attach('file', UNFAMILIAR_CSV, 'unfamiliar.csv');
 
 beforeAll(setup);
@@ -60,6 +61,41 @@ afterEach(async () => {
 });
 
 describe('AI column mapping on upload', () => {
+  it('charges nothing by default or on a mismatched credit limit', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const { token } = await createTestUser();
+    mockAnthropicMessageCreate.mockResolvedValue(aiMapping);
+    for (const cost of ['', '1']) {
+      const stage = request.post('/api/transactions/upload').set('Authorization', `Bearer ${token}`);
+      if (cost) stage.field('mappingCreditLimit', cost);
+      const r = await stage.attach('file', UNFAMILIAR_CSV, 'export.csv');
+      expect(r.body).toMatchObject({ needsConfirmation: true, mappingCreditsUsed: 0 });
+    }
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+    expect(await UsageLedger.countDocuments({})).toBe(0);
+  });
+
+  it('fills safe exact columns without spending even with consent', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const { token } = await createTestUser();
+    const csv = 'Receipt,Date,Time,Items,Total\nA1,2026-09-01,08:15,1 x Latte,38.00';
+    const r = await request.post('/api/transactions/upload').set('Authorization', `Bearer ${token}`)
+      .field('mappingCreditLimit', '10').attach('file', Buffer.from(csv), 'simple.csv');
+    expect(r.body).toMatchObject({ mappingCreditsUsed: 0, needsConfirmation: true,
+      columnMapping: { date: 'Date', time: 'Time', items: 'Items', total: 'Total', receiptId: 'Receipt' } });
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+  });
+
+  it('keeps a manager without spending rights on free manual mapping', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    const manager = await createTestManager(owner.token, [owner.user.activeCafeId]);
+    const r = await uploadUnfamiliar(manager.token);
+    expect(r.body).toMatchObject({ mappingCreditsUsed: 0, mappingAiUnavailableReason: 'permission_required' });
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+    expect(await UsageLedger.countDocuments({})).toBe(0);
+  });
+
   it('passes the AI limiter, reserves credits and commits 10 around the provider call', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const owner = await createTestUser();

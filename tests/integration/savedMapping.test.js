@@ -40,6 +40,7 @@ const csv = (headers, rows = ROWS) => [headers.join(','), ...rows].join(LF);
 const stage = (token, text, name) => request
   .post('/api/transactions/upload')
   .set('Authorization', `Bearer ${token}`)
+  .field('mappingCreditLimit', '10')
   .attach('file', Buffer.from(text), name);
 const confirm = (token, uploadId, columnMapping) => request
   .post(`/api/uploads/${uploadId}/confirm`)
@@ -77,7 +78,7 @@ describe('the saved column mapping', () => {
     const first = await stage(token, csv(HEADERS), 'week-1.csv');
     await confirm(token, first.body.uploadId, FIXED);
 
-    mockPropose.mockClear(); // the first stage, with no saved mapping yet, asked the AI once
+    mockPropose.mockClear();
     const withoutStatus = csv(HEADERS.slice(0, 6), ROWS.map((row) => row.split(',').slice(0, 6).join(',')));
     const next = await stage(token, withoutStatus, 'no-status.csv');
 
@@ -109,17 +110,17 @@ describe('the saved column mapping', () => {
     await confirm(token, first.body.uploadId, FIXED);
     mockPropose.mockClear();
     mockPropose.mockImplementation(async () => ({
-      mapping: { date: 'Date', items: 'Item', total: 'Amount' }, itemsMode: 'packed', aiCreditsCharged: 0,
+      mapping: { date: 'Moment', items: 'Product list', total: 'Paid' }, itemsMode: 'packed', aiCreditsCharged: 0,
     }));
 
-    const other = [ 'Date,Item,Amount', '2026-09-15,1 x Latte,38.00' ].join(LF);
+    const other = [ 'Moment,Product list,Paid', '2026-09-15,1 x Latte,38.00' ].join(LF);
     const next = await stage(token, other, 'other-till.csv');
 
     expect(mockPropose).toHaveBeenCalledTimes(1);
     expect(next.body).toMatchObject({
       needsConfirmation: true,
       mappingSource: 'ai',
-      columnMapping: { date: 'Date', items: 'Item', total: 'Amount' },
+      columnMapping: { date: 'Moment', items: 'Product list', total: 'Paid' },
       savedMapping: { status: 'did_not_fit', reason: 'missing_columns' },
     });
   });
@@ -149,7 +150,8 @@ describe('the saved column mapping', () => {
     const next = await stage(token, csv(HEADERS), 'week-2.csv');
     expect(next.body.needsConfirmation).toBe(true);
     expect(next.body.savedMapping).toEqual({ status: 'none', missingColumns: [] });
-    expect(mockPropose).toHaveBeenCalledTimes(1);
+    expect(mockPropose).not.toHaveBeenCalled();
+    expect(next.body.columnMapping).toMatchObject({ date: 'Sale Date', items: 'Description', total: 'Total' });
   });
 
   it('keeps the saved mapping when a Yoco upload is remapped', async () => {
