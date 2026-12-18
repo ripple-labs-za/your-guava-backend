@@ -126,7 +126,8 @@ const confirm = async (req, res, next) => {
         previousState: previousUploadState,
         error: err,
         rowErrors,
-        markFailed: true,
+        // Asking for consent is still a staged file. It must remain resumable and discardable.
+        markFailed: err.publicCode !== 'SEVERE_PARTIAL_IMPORT',
       });
       throw err;
     }
