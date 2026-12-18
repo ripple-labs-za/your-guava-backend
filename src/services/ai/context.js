@@ -11,6 +11,7 @@ const { safeTimezone, addZonedDays, zonedDayStart, zonedDateKey } = require('../
 const { roundMoney, zonedDateTimeLabel, dayNames, weekdayForKey, relativeDayLabel } = require('./prompts');
 const { demandLines, DEMAND_LINE_MATCH } = require('../../utils/demand');
 const { onApiCacheCleared } = require('../../middleware/cache.middleware');
+const { accuracyScopeFields } = require('../forecast/accuracyScope');
 
 // The bar for "there is something to analyse". Below it we decline before the
 // provider call so nothing is billed: buildSummaryStats has nothing to report,
@@ -269,7 +270,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       .lean(),
     Forecast.find({ cafeId, date: { $gte: today, $lt: forecastRangeEnd } })
       .sort({ date: 1 })
-      .select('date totalPredictedRevenue signals accuracy items.itemName items.predictedQty')
+      .select('date totalPredictedRevenue signals accuracy availability.status availability.scheduleSource items.itemName items.predictedQty')
       .lean(),
     Event.find({ cafeId, date: { $gte: today, $lt: eventRangeEnd } })
       .sort({ date: 1 })
@@ -384,6 +385,8 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
         .map((item) => ({ itemName: item.itemName, predictedQty: item.predictedQty })),
       signals: forecast.signals,
       accuracy: forecast.accuracy,
+      // PL-03: whether that accuracy counts (accuracyScope.js), so Guava never calls a default-hours closure's 0% a miss.
+      ...accuracyScopeFields(forecast),
     })),
     upcomingEvents: upcomingEvents.map((event) => ({
       name: event.name,

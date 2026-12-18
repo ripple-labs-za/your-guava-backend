@@ -17,7 +17,7 @@ const {
   weeklyAccuracy,
 } = require('../services/forecast.service');
 const {
-  COUNTED_FILTER, DEFAULT_HOURS_CLOSURE, NOT_COUNTED, notCountedReason,
+  COUNTED_FILTER, DEFAULT_HOURS_CLOSURE, NOT_COUNTED, notCountedReason, accuracyScopeFields,
 } = require('../services/forecast/accuracyScope');
 const { meterGuavaCredits, historyBackfillCreditsPerDay } = require('../services/usage.service');
 const { clearApiCache } = require('../middleware/cache.middleware');
@@ -774,9 +774,11 @@ const getRecent = async (req, res, next) => {
       .sort({ date: 1 })
       .lean();
 
+    // PL-03: the flag History carries, from the same rule (accuracyScope.js), so Planning never shows a default-hours
+    // closure's 0% as a real miss. Additive fields.
     return res.status(200).json({
       success: true,
-      forecasts: forecasts.map((forecast) => forecastForApi(forecast, timezone)),
+      forecasts: forecasts.map((forecast) => ({ ...forecastForApi(forecast, timezone), ...accuracyScopeFields(forecast) })),
     });
   } catch (error) {
     next(error);

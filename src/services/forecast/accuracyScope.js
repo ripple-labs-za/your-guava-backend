@@ -30,4 +30,10 @@ const DEFAULT_HOURS_CLOSURE = {
 };
 const COUNTED_FILTER = { 'availability.status': { $ne: 'insufficient_data' }, $nor: [DEFAULT_HOURS_CLOSURE] };
 
-module.exports = { notCountedReason, NOT_COUNTED, DEFAULT_HOURS_CLOSURE, COUNTED_FILTER };
+// The two response fields History, Planning's recent days and Ask Guava's context carry beside a day's accuracy (PL-03).
+const accuracyScopeFields = (forecast) => {
+  const reason = notCountedReason(forecast);
+  return { countsTowardAccuracy: reason === null, notCountedReason: reason };
+};
+
+module.exports = { notCountedReason, accuracyScopeFields, NOT_COUNTED, DEFAULT_HOURS_CLOSURE, COUNTED_FILTER };

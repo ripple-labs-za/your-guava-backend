@@ -3,6 +3,8 @@ const { setup, teardown, clearDB, createTestUser, app } = require('../setup');
 const Cafe = require('../../src/models/Cafe.model');
 const Forecast = require('../../src/models/Forecast.model');
 const Transaction = require('../../src/models/Transaction.model');
+const User = require('../../src/models/User.model');
+const { buildBusinessContext, _resetBusinessContextCache } = require('../../src/services/anthropic.service');
 const { updateForecastActuals, BACKTEST_BASIS_NOTE } = require('../../src/services/forecast.service');
 const { addZonedDays, zonedDayStart, zonedDateKey } = require('../../src/utils/timezone');
 
@@ -10,7 +12,10 @@ const request = supertest(app);
 
 beforeAll(setup);
 afterAll(teardown);
-afterEach(clearDB);
+afterEach(async () => {
+  _resetBusinessContextCache?.();
+  await clearDB();
+});
 
 const TZ = 'Africa/Johannesburg';
 const localDay = (daysAgo) => addZonedDays(zonedDayStart(new Date(), TZ), -daysAgo, TZ);
@@ -298,6 +303,59 @@ describe('forecast accuracy honesty', () => {
       expect(res.body.meta.liveAccuracy).toEqual(expect.objectContaining({
         rowCount: 2, excludedRowCount: 2, excludedDefaultHoursCount: 1,
       }));
+    });
+
+    // PL-03: the same rule on the query path for a partial closure. Partial closures covering the whole day are what
+    // close it on a day the schedule opens, so the owner's word counts even under the default hours.
+    it('still counts a default-hours closed day the owner marked with a partial closure', async () => {
+      for (let d = 1; d <= 4; d += 1) await scoredDay(cafe._id, d, { accuracy: 90 });
+      await scoredDay(cafe._id, 5, {
+        status: 'closed', scheduleSource: 'default', accuracy: 0, events: [{ name: 'Morning off', type: 'partial_closure' }],
+      });
+      await scoredDay(cafe._id, 6, { status: 'closed', scheduleSource: 'default', accuracy: 0 });
+
+      const res = await request.get('/api/forecasts/accuracy').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({
+        basis: 'live', liveCount: 5, avgAccuracy: 72, excludedDefaultHoursDays: 1,
+      }));
+      expect(res.body.weekly.reduce((sum, week) => sum + week.days, 0)).toBe(5);
+    });
+
+    // PL-03: Planning's recent days carry the flag History carries, from the same rule, so a default-hours closure's 0%
+    // is never shown as a real miss. Additive fields; the request is unchanged.
+    it('flags recent days that do not count toward accuracy, with the reason History gives', async () => {
+      await scoredDay(cafe._id, 2);
+      await scoredDay(cafe._id, 3, { status: 'closed', scheduleSource: 'default', accuracy: 0 });
+      await scoredDay(cafe._id, 4, { status: 'closed', scheduleSource: 'saved', accuracy: 0 });
+      await scoredDay(cafe._id, 5, { status: 'insufficient_data' });
+      await scoredDay(cafe._id, 6, {
+        status: 'closed', scheduleSource: 'default', accuracy: 0, events: [{ name: 'Morning off', type: 'partial_closure' }],
+      });
+
+      const res = await request.get('/api/forecasts/recent').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      const day = (d) => res.body.forecasts.find((entry) => entry.dateKey === zonedDateKey(localDay(d), TZ));
+      expect(day(2)).toEqual(expect.objectContaining({ countsTowardAccuracy: true, notCountedReason: null, accuracy: 90 }));
+      expect(day(3)).toEqual(expect.objectContaining({ countsTowardAccuracy: false, notCountedReason: 'default_hours', accuracy: 0 }));
+      expect(day(4)).toEqual(expect.objectContaining({ countsTowardAccuracy: true, notCountedReason: null }));
+      expect(day(5)).toEqual(expect.objectContaining({ countsTowardAccuracy: false, notCountedReason: 'building_history' }));
+      expect(day(6)).toEqual(expect.objectContaining({ countsTowardAccuracy: true, notCountedReason: null }));
+    });
+
+    // PL-03: Ask Guava reads the same flag beside each forecast's accuracy, so it never calls that 0% a miss.
+    it("gives Ask Guava the flag beside each forecast's accuracy", async () => {
+      const owner = await User.findOne({}).lean();
+      await scoredDay(cafe._id, 0, { status: 'closed', scheduleSource: 'default', accuracy: 0 });
+      await scoredDay(cafe._id, -1, { status: 'closed', scheduleSource: 'saved', accuracy: 0 });
+
+      const context = await buildBusinessContext({ cafeId: cafe._id, orgId: owner.orgId });
+
+      const entry = (d) => context.upcomingForecasts.find((forecast) => forecast.date === zonedDateKey(localDay(d), TZ));
+      expect(entry(0)).toEqual(expect.objectContaining({ accuracy: 0, countsTowardAccuracy: false, notCountedReason: 'default_hours' }));
+      expect(entry(-1)).toEqual(expect.objectContaining({ countsTowardAccuracy: true, notCountedReason: null }));
     });
   });
 
