@@ -127,8 +127,8 @@ describe('Forecasts API', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.insights).toBeDefined();
       expect(Array.isArray(res.body.insights)).toBe(true);
-      // Without ANTHROPIC_API_KEY, should return fallback message
-      expect(res.body.insights[0]).toMatch(/API key/i);
+      // Without ANTHROPIC_API_KEY the read says unconfigured and the portal words it (Q-20: no operator text).
+      expect(res.body).toEqual(expect.objectContaining({ cacheStatus: 'unconfigured', insights: [] }));
     });
   });
 
@@ -410,42 +410,80 @@ describe('Forecasts API', () => {
     });
   });
 
-  describe('POST /api/forecasts/insights/chat', () => {
-    it('returns AI chat fallback when Anthropic key is missing', async () => {
-      const originalKey = process.env.ANTHROPIC_API_KEY;
-      delete process.env.ANTHROPIC_API_KEY;
+  // Q-20 (walk 6 O-1): with no provider key, Ask Guava fails as an error the owner can read, never as an answer.
+  // Before, the operator instruction ("Add ANTHROPIC_API_KEY ...") arrived as Guava's reply and was saved to the chat.
+  const AI_UNAVAILABLE_COPY = "Ask Guava isn't available right now. Nothing was charged.";
+  const withoutAiKey = async (fn) => {
+    const originalKey = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    try { return await fn(); } finally { if (originalKey) process.env.ANTHROPIC_API_KEY = originalKey; }
+  };
+  const UsageLedger = require('../../src/models/UsageLedger.model');
 
-      const res = await request
+  describe('POST /api/forecasts/insights/chat', () => {
+    it('refuses as AI_UNAVAILABLE, charges nothing and says nothing meant for an operator, when the key is missing', async () => {
+      const res = await withoutAiKey(() => request
         .post('/api/forecasts/insights/chat')
         .set('Authorization', `Bearer ${token}`)
-        .send({ messages: [{ role: 'user', content: 'What should I prep tomorrow?' }] });
+        .set('Idempotency-Key', 'q20-json')
+        .send({ messages: [{ role: 'user', content: 'What should I prep tomorrow?' }] }));
 
-      if (originalKey) process.env.ANTHROPIC_API_KEY = originalKey;
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.answer).toMatch(/API key/i);
-      expect(res.body.generatedAt).toBeDefined();
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual(expect.objectContaining({
+        success: false, code: 'AI_UNAVAILABLE', charged: false, message: AI_UNAVAILABLE_COPY,
+        details: expect.objectContaining({ retryable: false }),
+      }));
+      expect(res.body.answer).toBeUndefined();
+      expect(res.text).not.toMatch(/ANTHROPIC|API key/i);
+      expect(await UsageLedger.countDocuments({})).toBe(0);
     });
   });
 
   describe('POST /api/forecasts/insights/chat/stream', () => {
-    it('streams AI chat fallback events when Anthropic key is missing', async () => {
-      const originalKey = process.env.ANTHROPIC_API_KEY;
-      delete process.env.ANTHROPIC_API_KEY;
+    it('streams one AI_UNAVAILABLE error event, no answer, and leaves the saved chat without a reply, when the key is missing', async () => {
+      const created = await request
+        .post('/api/insight-chats')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Prep', messages: [{ role: 'user', content: 'What should I prep tomorrow?' }] });
+      const chatId = created.body.chat._id;
 
-      const res = await request
+      const res = await withoutAiKey(() => request
         .post('/api/forecasts/insights/chat/stream')
         .set('Authorization', `Bearer ${token}`)
-        .send({ messages: [{ role: 'user', content: 'What should I prep tomorrow?' }] });
-
-      if (originalKey) process.env.ANTHROPIC_API_KEY = originalKey;
+        .set('Idempotency-Key', 'q20-stream')
+        .send({ chatId, messages: [{ role: 'user', content: 'What should I prep tomorrow?' }] }));
 
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/text\/event-stream/);
-      expect(res.text).toContain('event: delta');
-      expect(res.text).toContain('AI chat requires');
-      expect(res.text).toContain('event: done');
+      expect(res.text).not.toContain('event: delta');
+      expect(res.text).not.toContain('event: done');
+      expect(res.text).not.toMatch(/ANTHROPIC|API key/i);
+      const events = [...res.text.matchAll(/event: (\w+)\ndata: (.*)\n/g)].map((m) => ({ event: m[1], data: JSON.parse(m[2]) }));
+      expect(events).toEqual([{
+        event: 'error',
+        data: { code: 'AI_UNAVAILABLE', charged: false, credits: 0, retryable: false, message: AI_UNAVAILABLE_COPY },
+      }]);
+      const saved = await request.get(`/api/insight-chats/${chatId}`).set('Authorization', `Bearer ${token}`);
+      expect(saved.body.chat.messages.map((message) => message.role)).toEqual(['user']);
+      expect(await UsageLedger.countDocuments({})).toBe(0);
+    });
+  });
+
+  describe('Ask Guava insights with no provider key', () => {
+    it('reads and refreshes as unconfigured with no operator text and no charge', async () => {
+      const read = await withoutAiKey(() => request.get('/api/forecasts/insights').set('Authorization', `Bearer ${token}`));
+      const refresh = await withoutAiKey(() => request
+        .post('/api/forecasts/insights/refresh')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', 'q20-refresh'));
+
+      for (const res of [read, refresh]) {
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(expect.objectContaining({ cacheStatus: 'unconfigured', insights: [] }));
+        expect(res.text).not.toMatch(/ANTHROPIC|API key/i);
+      }
+      expect(refresh.body.guavaCredits).toBeNull();
+      expect(await UsageLedger.countDocuments({})).toBe(0);
     });
   });
 

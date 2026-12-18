@@ -48,8 +48,23 @@ const start = async () => {
   return { pending };
 };
 
-it.each([true, false])('keeps a silent first byte alive every 15 seconds without marking credits delivered (paid=%s)', async (paid) => {
-  if (!paid) delete process.env.ANTHROPIC_API_KEY;
+// Q-20: with no key there is no provider wait to keep alive; the route answers one error event and ends, no heartbeat.
+it('ends a keyless stream at once with one AI_UNAVAILABLE event, no heartbeat and no provider call', async () => {
+  delete process.env.ANTHROPIC_API_KEY;
+  const { pending } = await start();
+  await pending;
+  expect(res.write.mock.calls.join('')).toBe('event: error\ndata: ' + JSON.stringify({
+    code: 'AI_UNAVAILABLE', charged: false, credits: 0, retryable: false,
+    message: "Ask Guava isn't available right now. Nothing was charged.",
+  }) + '\n\n');
+  expect(res.end).toHaveBeenCalledTimes(1);
+  expect(ai.streamBusinessChatResponse).not.toHaveBeenCalled();
+  expect(meterGuavaCredits).not.toHaveBeenCalled();
+  expect(jest.getTimerCount()).toBe(0);
+  expect(next).not.toHaveBeenCalled();
+});
+
+it('keeps a silent first byte alive every 15 seconds without marking credits delivered', async () => {
   const { pending } = await start();
   expect(res.headersSent).toBe(true);
   await jest.advanceTimersByTimeAsync(14_999);
@@ -60,8 +75,8 @@ it.each([true, false])('keeps a silent first byte alive every 15 seconds without
   const options = ai.streamBusinessChatResponse.mock.calls[0][0];
   expect(options.signal.aborted).toBe(false);
   options.onDelta('Fine.');
-  // Paid answers mark credits delivered on the first token; the unpaid answer never reaches the meter's markDelivered.
-  expect(markDelivered).toHaveBeenCalledTimes(paid ? 1 : 0);
+  // Paid answers mark credits delivered on the first token.
+  expect(markDelivered).toHaveBeenCalledTimes(1);
   finish(result);
   await pending;
   expect(res.end).toHaveBeenCalledTimes(1);
