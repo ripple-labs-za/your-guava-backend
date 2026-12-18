@@ -211,6 +211,48 @@ describe('refunded AI runs that reached the provider', () => {
     run,
   });
 
+  it.each(['operation_failed', 'stale_reservation'])('preserves consumed cost on a free retry after %s', async reason => {
+    process.env.AI_USER_DAILY_CREDIT_LIMIT = '10';
+    const owner = await createTestUser();
+    const key = 'refunded-then-local';
+    if (reason === 'stale_reservation') {
+      let rejectRun;
+      const pending = meterFor(owner, key, meter => {
+        meter.recordProviderDiagnostics({ inputTokens: 900 });
+        return new Promise((_, reject) => { rejectRun = reject; });
+      }).catch(error => error);
+      await waitFor(() => rejectRun);
+      await reconcileStaleUsageReservations({ now: new Date(Date.now() + 10 * 60_000) });
+      expect((await UsageLedger.findOne({ idempotencyKey: key })).recoveryReason).toBe('stale_reservation');
+      rejectRun(new Error('late failure'));
+      await pending;
+    } else {
+      await expect(meterFor(owner, key, failAfterProvider)).rejects.toThrow('provider stream broke');
+    }
+
+    const run = jest.fn();
+    const localChatResult = { answer: 'Check Planning.', charged: false, credits: 0 };
+    const retry = () => meterGuavaCredits({
+      orgId: owner.user.orgId, userId: owner.user.id, featureKey: 'ask_guava_chat',
+      idempotencyKey: key, localChatResult, run,
+    });
+    expect((await retry()).result).toEqual(localChatResult);
+    expect((await retry()).replayed).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    const row = await UsageLedger.findOne({ idempotencyKey: key }).lean();
+    expect(row).toMatchObject({
+      status: 'committed', credits: 0, provider: 'guava', providerConsumedRuns: 1,
+      metadata: { previousRunCost: 5 },
+    });
+    expect(row.creditAllocation).toBeUndefined();
+    expect(row.creditWindowResetAt).toBeUndefined();
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(0);
+    // Exactly one more five-credit call fits the daily safety budget.
+    await meterFor(owner, 'second', async () => ({ answer: 'ok' }));
+    await expect(meterFor(owner, 'third', async () => ({ answer: 'no' })))
+      .rejects.toMatchObject({ statusCode: 429, code: 'AI_USER_DAILY_BUDGET_REACHED' });
+  });
+
   it('count toward the per-user daily AI safety budget without charging the customer', async () => {
     process.env.AI_USER_DAILY_CREDIT_LIMIT = '15';
     const owner = await createTestUser();

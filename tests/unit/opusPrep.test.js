@@ -1,6 +1,7 @@
 jest.mock('../../src/services/ai/context', () => ({ buildBusinessContext: jest.fn() }));
 const { buildBusinessContext } = require('../../src/services/ai/context');
-const { buildBusinessChatRequest } = require('../../src/services/ai/chat');
+const { streamBusinessChatResponse } = require('../../src/services/ai/stream');
+const { buildBusinessChatRequest, generateBusinessChatResponse } = require('../../src/services/ai/chat');
 
 const question = { role: 'user', content: 'What should I prepare more of tomorrow?' };
 const item = (itemName, predictedQty) => ({ itemName, predictedQty });
@@ -150,4 +151,17 @@ it.each(['How did today go?', 'How many unicorns tomorrow?', 'Sales for the last
 
 it('leaves a supported prep comparison on the paid path', async () => {
   expect((await build(context())).localResult).toBeUndefined();
+});
+
+it.each([generateBusinessChatResponse, streamBusinessChatResponse])('rejects a local result in a paid runner', async run => {
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  const onDelta = jest.fn();
+  try {
+    await expect(run({ prepared: { localResult: { answer: 'free' } }, onDelta })).rejects.toThrow(/local answer/i);
+    expect(onDelta).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
 });

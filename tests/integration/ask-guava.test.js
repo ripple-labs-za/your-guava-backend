@@ -25,6 +25,7 @@ const {
   streamBusinessChatResponse,
 } = require('../../src/services/anthropic.service');
 
+const { _resetBusinessContextCache } = require('../../src/services/ai/context');
 const request = supertest(app);
 
 const CONTEXT_FENCE = 'untrusted_business_context';
@@ -85,9 +86,11 @@ describe('Ask Guava conversation windowing', () => {
     const free = await ask('before-event');
     expect(free.body.charged).toBe(false);
     await Event.create({ cafeId, name: 'Market', date: new Date(Date.now() + 86_400_000), impact: 'high' });
+    _resetBusinessContextCache();
     expect((await ask('before-event')).body.answer).toBe(free.body.answer);
     expect((await ask('after-event')).body.answer).toBe('Market tomorrow.');
     await Event.deleteMany({ cafeId });
+    _resetBusinessContextCache();
     expect((await ask('after-event')).body.answer).toBe('Market tomorrow.');
     expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(1);
     expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
@@ -112,6 +115,11 @@ describe('Ask Guava conversation windowing', () => {
       expect(response.text).toMatch(/event: delta/);
       expect(response.text).toMatch(/event: done/);
     }
+    const replay = await ask('/stream');
+    const event = name => JSON.parse(replay.text.split('event: ' + name)[1].trim().split('\n')[0].replace(/^data: */, ''));
+    expect(event('done')).toMatchObject({ charged: false, credits: 0, replayed: true });
+    expect(event('delta').text).toMatch(/no credits used/i);
+    expect(replay.text.match(/event: delta/g)).toHaveLength(1);
     const retry = await ask('');
     expect(retry.body.meta.replayed).toBe(true);
     expect(retry.body.answer).toMatch(/Planning/i);

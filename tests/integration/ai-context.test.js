@@ -220,6 +220,22 @@ describe('Ask Guava business context', () => {
     }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120).reverse();
     const context = await buildBusinessContext({ cafeId, orgId: owner.user.orgId });
     expect(context.dailyRevenue90d).toEqual(expected);
+
+    // Today must not push the oldest comparison day out of the two-café window.
+    const today = new Date();
+    today.setUTCHours(10, 0, 0, 0);
+    await Transaction.create([cafeId, london._id].map(location => ({
+      cafeId: location, receiptId: 'today-' + location, date: today, total: 1, status: 'approved',
+      hour: 12, dayOfWeek: 1, items: [{ name: 'Coffee', quantity: 1, unitPrice: 1 }],
+    })));
+    const { buildBusinessChatRequest } = require('../../src/services/ai/chat');
+    const built = await buildBusinessChatRequest({ cafeId, orgId: owner.user.orgId,
+      messages: [{ role: 'user', content: 'Compare the last 30 days of sales' }] });
+    expect(built.localResult).toBeUndefined();
+    expect(built.context.dailyRevenue90d.length).toBeGreaterThanOrEqual(122);
+    const evidence = built.request.messages[0].content[0].text;
+    expect(evidence).toContain('"previous"');
+    expect(evidence).toContain('"revenueChange"');
   });
 
   it('groups London late-night sales on each side of DST using the location timezone', async () => {

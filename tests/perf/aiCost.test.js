@@ -85,7 +85,7 @@ describe('AI tools cost', () => {
       },
     }));
     const response = await request.post('/api/forecasts/insights/chat/stream').set('Authorization', `Bearer ${owner.token}`)
-      .set('Idempotency-Key', 'c4-stream').send({ messages: [{ role: 'user', content: 'Saturday?' }] });
+      .set('Idempotency-Key', 'c4-stream').send({ messages: [{ role: 'user', content: 'Summarise my sales.' }] });
     expect(response.status).toBe(200);
     expect(response.text).toContain('event: done');
     const row = await UsageLedger.findOne({ 'providerDiagnostics.operation': 'ask_guava_chat' }).lean();
