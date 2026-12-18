@@ -22,7 +22,7 @@ describe('AI model configuration', () => {
   });
 
   it.each([
-    ['chat', 5600], ['insights', 4096], ['columnMapping', 2048], ['menuReview', 2000],
+    ['chat', 680], ['insights', 4096], ['columnMapping', 2048], ['menuReview', 2000],
   ])('pins %s to Opus including its thinking budget', (feature, maxTokens) => {
     expect(config.DEFAULT_MODEL).toBe(OPUS);
     expect(Object.keys(config.MODELS)).toEqual([OPUS]);

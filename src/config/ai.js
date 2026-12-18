@@ -12,7 +12,7 @@ const MODELS = Object.freeze({
 
 // Opus always thinks. These output budgets include thinking and the visible reply.
 const FEATURES = Object.freeze({
-  chat: Object.freeze({ env: 'AI_MODEL_CHAT', maxTokens: 5600 }),
+  chat: Object.freeze({ env: 'AI_MODEL_CHAT', maxTokens: 680 }),
   insights: Object.freeze({ env: 'AI_MODEL_INSIGHTS', maxTokens: 4096 }),
   columnMapping: Object.freeze({ env: 'AI_MODEL_COLUMN_MAPPING', maxTokens: 2048 }),
   menuReview: Object.freeze({ env: 'AI_MODEL_MENU_REVIEW', maxTokens: 2000 }),

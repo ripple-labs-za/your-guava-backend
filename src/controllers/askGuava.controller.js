@@ -4,7 +4,7 @@ const logger = require('../utils/logger');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const InsightChat = require('../models/InsightChat.model');
-const { prepareChatConversation, buildBusinessContext, buildContextStats, getCachedInsights, refreshInsights, generateBusinessChatResponse, streamBusinessChatResponse } = require('../services/anthropic.service');
+const { prepareChatConversation, buildBusinessChatRequest, buildBusinessContext, buildContextStats, getCachedInsights, refreshInsights, generateBusinessChatResponse, streamBusinessChatResponse } = require('../services/anthropic.service');
 const { meterGuavaCredits } = require('../services/usage.service');
 const { activeCafeId } = require('../utils/tenancy');
 const { abortWhenResponseCloses } = require('../utils/requestAbort');
@@ -217,7 +217,9 @@ const chatInsights = async (req, res, next) => {
     const idempotencyKey = paidRequestIdempotencyKey(req, res);
     if (!idempotencyKey) return;
 
+    const prepared = await buildBusinessChatRequest({ cafeId, orgId, authorizedCafeIds, messages: conversation });
     const { result, guavaCredits, replayed } = await meterGuavaCredits({
+      localChatResult: prepared.localResult,
       orgId,
       cafeId,
       userId: req.user.id,
@@ -237,6 +239,7 @@ const chatInsights = async (req, res, next) => {
         orgId,
         authorizedCafeIds,
         messages: conversation,
+        prepared,
         signal: requestAbort.signal,
         requestId: req.id,
       }),
@@ -317,7 +320,9 @@ const streamChatInsights = async (req, res, next) => {
     const idempotencyKey = paidRequestIdempotencyKey(req, res);
     if (!idempotencyKey) return;
 
+    const prepared = await buildBusinessChatRequest({ cafeId, orgId, authorizedCafeIds, messages: conversation });
     const { result, guavaCredits, replayed } = await meterGuavaCredits({
+      localChatResult: prepared.localResult,
       orgId,
       cafeId,
       userId: req.user.id,
@@ -341,6 +346,7 @@ const streamChatInsights = async (req, res, next) => {
           orgId,
           authorizedCafeIds,
           messages: conversation,
+          prepared,
           onDelta: (text) => {
             if (!text || res.destroyed || res.writableEnded) return;
             writeStreamEvent(res, 'delta', { text });
@@ -360,7 +366,7 @@ const streamChatInsights = async (req, res, next) => {
       return;
     }
     openSse(res);
-    if (replayed && result?.answer) {
+    if ((replayed || result?.charged === false) && result?.answer) {
       writeStreamEvent(res, 'delta', { text: result.answer });
     }
     await persistChatExchangeWithoutBlockingDelivery({
@@ -373,6 +379,7 @@ const streamChatInsights = async (req, res, next) => {
       result,
     });
     writeStreamEvent(res, 'done', {
+      ...(result.charged === false ? { charged: false, credits: 0 } : {}),
       generatedAt: result.generatedAt,
       contextStats: result.contextStats,
       aiCredits: guavaCredits,

@@ -180,6 +180,7 @@ describe('explicit insight refresh', () => {
   it('durably stores a paid chat answer and replays it without a second charge', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const owner = await createTestUser();
+    await seedRecentSales(owner.user.activeCafeId);
     await UsageLedger.init();
     mockAnthropicMessageCreate.mockResolvedValue({
       id: 'provider-chat-request',
@@ -272,7 +273,7 @@ describe('explicit insight refresh', () => {
       outputTokens: 20,
     }));
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
   });
 });
 

@@ -178,7 +178,10 @@ const dailyAiCredits = (scope, since, session) => UsageLedger.aggregate([
         $sum: {
           $add: [
             { $cond: [{ $in: ['$status', ['reserved', 'recovering', 'committed']] }, '$credits', 0] },
-            { $multiply: ['$credits', { $ifNull: ['$providerConsumedRuns', 0] }] },
+            { $multiply: [
+              { $cond: [{ $eq: ['$credits', 0] }, { $ifNull: ['$metadata.previousRunCost', 0] }, '$credits'] },
+              { $ifNull: ['$providerConsumedRuns', 0] },
+            ] },
           ],
         },
       },

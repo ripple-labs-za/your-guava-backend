@@ -59,6 +59,7 @@ const streamBusinessChatResponse = async ({
   orgId,
   authorizedCafeIds,
   messages,
+  prepared,
   onDelta,
   signal,
   meter,
@@ -72,12 +73,15 @@ const streamBusinessChatResponse = async ({
     };
   }
 
-  const { request, contextStats, truncatedInput } = await buildBusinessChatRequest({
+  const built = prepared ?? await buildBusinessChatRequest({
     cafeId,
     orgId,
     authorizedCafeIds,
     messages,
   });
+  // The meter commits free answers before running the paid callback.
+  if (built.localResult) throw new Error('A local answer cannot run as a paid request');
+  const { request, contextStats, truncatedInput } = built;
   const client = createAnthropicClient();
   const startedAt = Date.now();
   // The provider call has its own controller. Before anything reaches the customer, their disconnect cancels it and the
