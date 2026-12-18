@@ -16,6 +16,9 @@ const {
   BACKTEST_BASIS_NOTE,
   weeklyAccuracy,
 } = require('../services/forecast.service');
+const {
+  COUNTED_FILTER, DEFAULT_HOURS_CLOSURE, NOT_COUNTED, notCountedReason,
+} = require('../services/forecast/accuracyScope');
 const { meterGuavaCredits, historyBackfillCreditsPerDay } = require('../services/usage.service');
 const { clearApiCache } = require('../middleware/cache.middleware');
 const {
@@ -167,6 +170,7 @@ const summarizeHistoryAccuracy = (rows, { note = null } = {}) => {
   return {
     rowCount: counted.length,
     excludedRowCount: rows.length - counted.length,
+    excludedDefaultHoursCount: rows.filter((row) => row.notCountedReason === NOT_COUNTED.DEFAULT_HOURS).length,
     overallRevenueAccuracy: revenueAccuracy(totalPredictedRevenue, totalActualRevenue),
     avgDailyRevenueAccuracy: accuracyRows.length > 0
       ? parseFloat((accuracyRows.reduce((sum, row) => sum + row.revenueAccuracy, 0) / accuracyRows.length).toFixed(1))
@@ -191,6 +195,7 @@ const buildHistoryRow = (forecast, actual = {}, timezone) => {
   const variancePct =
     predictedRevenue > 0 ? parseFloat(((variance / predictedRevenue) * 100).toFixed(1)) : null;
   const activeFactors = (forecast.factors || []).filter((factor) => factor.active);
+  const notCounted = notCountedReason(forecast);
 
   return {
     forecastId: forecast._id,
@@ -205,7 +210,8 @@ const buildHistoryRow = (forecast, actual = {}, timezone) => {
     variancePct,
     revenueAccuracy: revenueAccuracy(predictedRevenue, actualRevenue),
     availabilityStatus: forecast.availability?.status || 'ready',
-    countsTowardAccuracy: (forecast.availability?.status || 'ready') !== 'insufficient_data',
+    countsTowardAccuracy: notCounted === null,
+    notCountedReason: notCounted,
     volumeAccuracy: forecast.accuracy ?? null,
     itemAccuracy: forecast.itemAccuracy ?? null,
     transactionCount: actual.transactionCount ?? forecast.actualTransactionCount ?? 0,
@@ -432,12 +438,14 @@ const getAccuracy = async (req, res, next) => {
       accuracy: { $exists: true, $ne: null },
       actualsUpdatedAt: { $exists: true, $ne: null },
     };
-    const [scored, excludedInsufficientDays, weekly] = await Promise.all([
-      Forecast.find({ ...window, 'availability.status': { $ne: 'insufficient_data' } })
+    const [scored, excludedInsufficientDays, excludedDefaultHoursDays, weekly] = await Promise.all([
+      Forecast.find({ ...window, ...COUNTED_FILTER })
         .sort({ date: -1 })
         .select('date dateKey origin modelVersion accuracy itemAccuracy totalPredictedRevenue actualRevenue actualTransactionCount actualsUpdatedAt')
         .lean(),
       Forecast.countDocuments({ ...window, 'availability.status': 'insufficient_data' }),
+      // Q-16: closed only by the default trading hours; the same rule History applies row by row.
+      Forecast.countDocuments({ ...window, ...DEFAULT_HOURS_CLOSURE }),
       // L-4: the same scored-day definition by week, oldest first (#117).
       weeklyAccuracy(cafeId, timezone),
     ]);
@@ -479,6 +487,7 @@ const getAccuracy = async (req, res, next) => {
       avgItemAccuracy,
       itemAccuracyDays: itemScored.length,
       excludedInsufficientDays,
+      excludedDefaultHoursDays,
       basisNote: basis === 'backtest' ? BACKTEST_BASIS_NOTE : null,
       basis,
       liveCount: live.length,

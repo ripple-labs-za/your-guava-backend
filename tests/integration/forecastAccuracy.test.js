@@ -27,16 +27,20 @@ const planningPayload = {
   calibration: { sampleSize: 0, overallMultiplier: 1, factorMultipliers: [], itemMultipliers: [] },
 };
 
-const scoredDay = (cafeId, daysAgo, { origin = 'live', status = 'ready', accuracy = 90, itemAccuracy } = {}) =>
+const scoredDay = (cafeId, daysAgo, { origin = 'live', status = 'ready', accuracy = 90, itemAccuracy, scheduleSource, events = [] } = {}) =>
   Forecast.create({
     cafeId,
     date: localDay(daysAgo),
     dateKey: zonedDateKey(localDay(daysAgo), TZ),
     generatedAt: new Date(),
     origin,
-    availability: { status, reason: status === 'insufficient_data' ? 'At least 3 observed matching trading days are required; 1 available' : '' },
+    availability: {
+      status,
+      ...(scheduleSource ? { scheduleSource } : {}),
+      reason: status === 'insufficient_data' ? 'At least 3 observed matching trading days are required; 1 available' : '',
+    },
     items: [{ itemName: 'Flat White', predictedQty: 3, actualQty: 3, factors: [{ key: 'weather', label: 'Weather', active: false }] }],
-    signals: quietSignals,
+    signals: { ...quietSignals, events },
     ...planningPayload,
     totalPredictedRevenue: 100,
     actualRevenue: 100,
@@ -238,6 +242,62 @@ describe('forecast accuracy honesty', () => {
       const scored = await updateForecastActuals(cafe._id, day.date);
       expect(scored.itemAccuracy).toBeUndefined();
       expect((await Forecast.findById(day._id).lean()).itemAccuracy).toBeUndefined();
+    });
+
+    // Q-16 (walk 4 F-1): a cafe that never saved its hours gets the default schedule, which closes Sunday until that weekday
+    // has sales. Its first Sunday was backtested as "closed", scored 0% against what it sold, and pulled the headline down.
+    it('leaves a day closed only by the default trading hours out of the headline and the weekly figures', async () => {
+      for (let d = 1; d <= 4; d += 1) await scoredDay(cafe._id, d, { origin: 'backfill', accuracy: 90 });
+      await scoredDay(cafe._id, 5, { origin: 'backfill', status: 'closed', scheduleSource: 'default', accuracy: 0 });
+
+      const res = await request.get('/api/forecasts/accuracy').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({
+        basis: 'backtest', backtestCount: 4, avgAccuracy: 90, excludedDefaultHoursDays: 1,
+      }));
+      expect(res.body.forecasts).toHaveLength(4);
+      expect(res.body.weekly.reduce((sum, week) => sum + week.days, 0)).toBe(4);
+    });
+
+    it('still counts a closure the owner made, by saved hours or by a closure event', async () => {
+      for (let d = 1; d <= 3; d += 1) await scoredDay(cafe._id, d, { accuracy: 90 });
+      await scoredDay(cafe._id, 4, { status: 'closed', scheduleSource: 'saved', accuracy: 0 });
+      await scoredDay(cafe._id, 5, {
+        status: 'closed', scheduleSource: 'default', accuracy: 0, events: [{ name: 'Stocktake', type: 'closure' }],
+      });
+
+      const res = await request.get('/api/forecasts/accuracy').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(expect.objectContaining({
+        basis: 'live', liveCount: 5, avgAccuracy: 54, excludedDefaultHoursDays: 0,
+      }));
+      expect(res.body.weekly.reduce((sum, week) => sum + week.days, 0)).toBe(5);
+    });
+
+    it('marks the default-hours closure as not counted in History, with its own reason', async () => {
+      await scoredDay(cafe._id, 2);
+      await scoredDay(cafe._id, 3, { status: 'closed', scheduleSource: 'default', accuracy: 0 });
+      await scoredDay(cafe._id, 4, { status: 'closed', scheduleSource: 'saved', accuracy: 0 });
+      await scoredDay(cafe._id, 5, { status: 'insufficient_data' });
+      for (const d of [2, 3, 4, 5]) {
+        await Transaction.create({
+          cafeId: cafe._id, date: at(localDay(d), 10), hour: 10, dayOfWeek: 0, status: 'approved', total: 100,
+          items: [{ name: 'Flat White', quantity: 3, unitPrice: 33 }],
+        });
+      }
+
+      const res = await request.get('/api/forecasts/history?days=7&backfill=false').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      const row = (d) => res.body.history.find((entry) => entry.dateKey === zonedDateKey(localDay(d), TZ));
+      expect(row(3)).toEqual(expect.objectContaining({ countsTowardAccuracy: false, notCountedReason: 'default_hours' }));
+      expect(row(4)).toEqual(expect.objectContaining({ countsTowardAccuracy: true, notCountedReason: null }));
+      expect(row(5)).toEqual(expect.objectContaining({ countsTowardAccuracy: false, notCountedReason: 'building_history' }));
+      expect(res.body.meta.liveAccuracy).toEqual(expect.objectContaining({
+        rowCount: 2, excludedRowCount: 2, excludedDefaultHoursCount: 1,
+      }));
     });
   });
 
