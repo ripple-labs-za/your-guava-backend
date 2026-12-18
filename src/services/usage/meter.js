@@ -7,7 +7,7 @@ const { normalizeCreditAmount, refreshCreditWindow, creditSnapshot } = require('
 const { createMeteredReservation, finishUsage, commitAfterLeaseBreach, refundAndFinishUsage } = require('./ledger');
 
 const FEATURE_COSTS = {
-  ask_guava_chat: { credits: 3, label: 'Ask Guava answer', provider: 'anthropic' },
+  ask_guava_chat: { credits: 5, label: 'Ask Guava answer', provider: 'anthropic' },
   import_column_mapping: { credits: 10, label: 'AI import column mapping', provider: 'anthropic' },
   menu_item_ai_review: { credits: 1, label: 'Menu item AI review', provider: 'anthropic' },
   insight_refresh: { credits: 10, label: 'AI insight refresh', provider: 'anthropic' },

@@ -272,7 +272,7 @@ describe('explicit insight refresh', () => {
       outputTokens: 20,
     }));
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
   });
 });
 

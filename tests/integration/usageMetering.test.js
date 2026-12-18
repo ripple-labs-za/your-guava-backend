@@ -111,7 +111,7 @@ describe('Guava Credit reservation lease breach', () => {
     expect(live.recoveryReason).toBe(retryStatus === 'refunded' ? 'stale_reservation' : undefined);
     expect(live.resultPayload).toBeUndefined();
     expect(retryOutcome.result).toEqual({ answer: 'retry answer' });
-    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(3);
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
     expect((await UsageLedger.findById(held._id)).resultPayload).toEqual({ answer: 'retry answer' });
   });
 
@@ -147,7 +147,7 @@ describe('Guava Credit reservation lease breach', () => {
     expect(settled.resultPayload).toEqual({ answer: 'delivered anyway' });
     expect(settled.recoveryReason).toBe('lease_breach_recommitted');
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
   });
 
   it('charges exactly once when the reconciler and the commit race', async () => {
@@ -181,7 +181,7 @@ describe('Guava Credit reservation lease breach', () => {
     expect(settled.status).toBe('committed');
     expect(settled.resultPayload).toEqual({ answer: 'raced' });
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
   });
 });
 
@@ -212,14 +212,14 @@ describe('refunded AI runs that reached the provider', () => {
   });
 
   it('count toward the per-user daily AI safety budget without charging the customer', async () => {
-    process.env.AI_USER_DAILY_CREDIT_LIMIT = '10';
+    process.env.AI_USER_DAILY_CREDIT_LIMIT = '15';
     const owner = await createTestUser();
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await expect(meterFor(owner, `consumed-${attempt}`, failAfterProvider)).rejects.toThrow('provider stream broke');
     }
 
-    // Three refunded runs x 3 credits = 9 of a 10-credit budget; the fourth needs 3 more.
+    // Three refunded runs x 5 credits exhaust a 15-credit budget.
     await expect(meterFor(owner, 'fourth', async () => ({ answer: 'x' })))
       .rejects.toMatchObject({ statusCode: 429, code: 'AI_USER_DAILY_BUDGET_REACHED' });
     const org = await Organization.findById(owner.user.orgId).lean();
@@ -229,7 +229,7 @@ describe('refunded AI runs that reached the provider', () => {
   });
 
   it('count toward the per-organisation daily AI safety budget', async () => {
-    process.env.AI_ORG_DAILY_CREDIT_LIMIT = '10';
+    process.env.AI_ORG_DAILY_CREDIT_LIMIT = '15';
     const owner = await createTestUser();
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -241,7 +241,7 @@ describe('refunded AI runs that reached the provider', () => {
   });
 
   it('count every provider-consuming attempt when one idempotency key is retried', async () => {
-    process.env.AI_USER_DAILY_CREDIT_LIMIT = '10';
+    process.env.AI_USER_DAILY_CREDIT_LIMIT = '15';
     const owner = await createTestUser();
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -255,7 +255,7 @@ describe('refunded AI runs that reached the provider', () => {
   });
 
   it('do not count when the provider was never reached', async () => {
-    process.env.AI_USER_DAILY_CREDIT_LIMIT = '10';
+    process.env.AI_USER_DAILY_CREDIT_LIMIT = '15';
     const owner = await createTestUser();
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -295,7 +295,7 @@ describe('same-key answer settlement waits', () => {
     expect(result.result.answer).toBe('retry worked');
     expect(result.replayed).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
-    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(3);
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
   });
 
   it('lets concurrent waiters replay the one replacement run after an in-flight refund', async () => {
@@ -320,7 +320,7 @@ describe('same-key answer settlement waits', () => {
     expect(outcomes.map((outcome) => outcome.result.result.answer)).toEqual(Array(3).fill('one replacement answer'));
     expect(outcomes.filter((outcome) => outcome.result.replayed)).toHaveLength(2);
     expect(run).toHaveBeenCalledTimes(1);
-    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(3);
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
   });
 
   it('stops waiting on client abort without taking a new reservation', async () => {
@@ -341,7 +341,7 @@ describe('same-key answer settlement waits', () => {
       await held.settled;
     }
     expect(await UsageLedger.countDocuments({})).toBe(1);
-    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(3);
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(5);
   });
 
   it('rejects a changed conversation immediately even while the original answer is in flight', async () => {

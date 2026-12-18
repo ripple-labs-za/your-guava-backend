@@ -178,7 +178,7 @@ describe('Ask Guava streaming charges (D-015)', () => {
     expect(row.status).toBe('committed');
     expect(row.resultPayload.answer).toBe('Saturdays are your strongest day.');
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
     const saved = await waitFor(async () => {
       const row = await InsightChat.findById(chat.id).lean();
       return row.messages.length === 2 ? row : null;
@@ -236,7 +236,7 @@ describe('Ask Guava streaming charges (D-015)', () => {
     expect(response.body.meta.replayed).toBe(true);
     expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(1);
     const org = await Organization.findById(owner.user.orgId).lean();
-    expect(org.aiCredits.used).toBe(3);
+    expect(org.aiCredits.used).toBe(5);
   });
 
   it('charges a partial answer the provider broke off and says so in the error event', async () => {
@@ -260,7 +260,7 @@ describe('Ask Guava streaming charges (D-015)', () => {
     expect(eventData(text, 'error')).toEqual(expect.objectContaining({
       code: 'AI_STREAM_INTERRUPTED',
       charged: true,
-      credits: 3,
+      credits: 5,
     }));
     const row = await settledRow('provider-broke');
     expect(row.status).toBe('committed');
@@ -373,8 +373,8 @@ describe('Ask Guava unknown charge, settled by hand (Q-21)', () => {
     expect(first).toContain('Saturdays are your strongest day.');
     // Held, not lost and not doubled: one reserved row, three credits used, nothing committed, no reply saved.
     const held = await UsageLedger.find({ orgId, idempotencyKey: 'unknown-commit' }).lean();
-    expect(held.map((row) => [row.status, row.credits])).toEqual([['reserved', 3]]);
-    expect(await usedCredits(orgId)).toBe(3);
+    expect(held.map((row) => [row.status, row.credits])).toEqual([['reserved', 5]]);
+    expect(await usedCredits(orgId)).toBe(5);
     expect(await committedCredits(orgId)).toBe(0);
     expect((await InsightChat.findById(chat.id).lean()).messages).toHaveLength(0);
 
@@ -386,11 +386,11 @@ describe('Ask Guava unknown charge, settled by hand (Q-21)', () => {
 
     // The retry the event asks for: the same key runs again and is charged exactly once.
     const retry = await askAndRead(owner, 'unknown-commit', chat.id);
-    expect(eventData(retry, 'done').guavaCredits).toEqual(expect.objectContaining({ used: 3 }));
+    expect(eventData(retry, 'done').guavaCredits).toEqual(expect.objectContaining({ used: 5 }));
     const settled = await settledRow('unknown-commit');
-    expect([settled.status, settled.credits, settled.replayCount]).toEqual(['committed', 3, 1]);
+    expect([settled.status, settled.credits, settled.replayCount]).toEqual(['committed', 5, 1]);
     expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(2);
-    expect(await usedCredits(orgId)).toBe(3);
+    expect(await usedCredits(orgId)).toBe(5);
     expect(await committedCredits(orgId)).toBe(await usedCredits(orgId));
     expect(await UsageLedger.countDocuments({ orgId })).toBe(1);
 
@@ -399,7 +399,7 @@ describe('Ask Guava unknown charge, settled by hand (Q-21)', () => {
       .set('Idempotency-Key', 'unknown-commit').send({ chatId: chat.id, messages: QUESTION });
     expect([replay.status, replay.body.meta?.replayed, replay.body.answer]).toEqual([200, true, 'Saturdays are your strongest day.']);
     expect(mockAnthropicMessageCreate).toHaveBeenCalledTimes(2);
-    expect(await usedCredits(orgId)).toBe(3);
+    expect(await usedCredits(orgId)).toBe(5);
   });
 
   it('holds the credits once when a failed run cannot be refunded, and the sweep gives them back', async () => {
@@ -424,8 +424,8 @@ describe('Ask Guava unknown charge, settled by hand (Q-21)', () => {
     expect(eventData(first, 'error').message).not.toMatch(/nothing was charged/i);
     // The refund ran in one transaction with the ledger write, so the organisation still holds the three credits.
     const held = await UsageLedger.findOne({ orgId, idempotencyKey: 'unknown-refund' }).lean();
-    expect([held.status, held.credits]).toEqual(['reserved', 3]);
-    expect(await usedCredits(orgId)).toBe(3);
+    expect([held.status, held.credits]).toEqual(['reserved', 5]);
+    expect(await usedCredits(orgId)).toBe(5);
 
     expect(await sweepAfterLease()).toEqual(expect.objectContaining({ refunded: 1, errors: 0 }));
     expect(await usedCredits(orgId)).toBe(0);
