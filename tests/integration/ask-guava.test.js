@@ -72,6 +72,37 @@ afterEach(async () => {
 });
 
 describe('Ask Guava conversation windowing', () => {
+  it.each(['', '/stream'])('answers a missing forecast locally on %s and replays without a debit', async suffix => {
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    const owner = await createTestUser();
+    await seedSales(owner.user.activeCafeId);
+    const key = 'missing-forecast';
+    const ask = (path, question = 'What should I prepare more of tomorrow?') => request
+      .post('/api/forecasts/insights/chat' + path)
+      .set('Authorization', 'Bearer ' + owner.token)
+      .set('Idempotency-Key', key)
+      .send({ question });
+    mockAnthropicMessageCreate.mockRejectedValue(new Error('Unexpected paid model call'));
+    const response = await ask(suffix);
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(response.text).toMatch(/no credits used/i);
+    if (suffix) {
+      expect(response.text).toMatch(/event: delta/);
+      expect(response.text).toMatch(/event: done/);
+    }
+    const retry = await ask('');
+    expect(retry.body.meta.replayed).toBe(true);
+    expect(retry.body.answer).toMatch(/Planning/i);
+    expect(retry.body.charged).toBe(false);
+    expect((await ask('', 'What changed in the last 30 days?')).status).toBe(409);
+    expect(mockAnthropicMessageCreate).not.toHaveBeenCalled();
+    const rows = await UsageLedger.find({ orgId: owner.user.orgId, idempotencyKey: key }).lean();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ credits: 0, provider: 'guava', status: 'committed' });
+    expect((await Organization.findById(owner.user.orgId)).aiCredits.used).toBe(0);
+  });
+
   it('keeps a long thread answerable instead of failing from the sixth question on', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
     const owner = await createTestUser();
