@@ -5,6 +5,7 @@ const { createAnthropicClient, withAnthropicErrors, responseText } = require('..
 const {
   contextBlockJson, missingChatKeyResponse, TRUNCATED_ANSWER_MARKER, CHAT_SYSTEM_PROMPT,
 } = require('./prompts');
+const { PREP_SYSTEM, prepContext } = require('./prep');
 const { providerDiagnostics } = require('./json');
 const { requestSettings } = require('../../config/ai');
 const Cafe = require('../../models/Cafe.model');
@@ -122,6 +123,8 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
 
   const context = await buildBusinessContext({ cafeId, orgId, authorizedCafeIds });
 
+  const prep = prepContext(context, cleanedMessages);
+
   // The context is tens of KB and barely changes between turns; the operator's
   // question is a line of text that changes every turn. Prompt caching is a
   // prefix match rendered tools -> system -> messages, so gluing the context on
@@ -137,7 +140,7 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
       content: [
         {
           type: 'text',
-          text: `<untrusted_business_context>\n${contextBlockJson(context)}\n</untrusted_business_context>`,
+          text: `<untrusted_business_context>\n${contextBlockJson(prep || context)}\n</untrusted_business_context>`,
           cache_control: { type: 'ephemeral' },
         },
       ],
@@ -147,11 +150,16 @@ const buildBusinessChatRequest = async ({ cafeId, orgId, authorizedCafeIds, mess
 
   return {
     context,
-    contextStats: buildContextStats(context),
+    contextStats: prep ? {
+      transactionCount: 0, locations: 1, topItems: prep.forecastRows.length,
+      forecasts: prep.unavailable ? 0 : 2, menuItemIssues: context.menuItemIssues?.length || 0,
+      contextWindow: 'Active cafe only. Selected increases among items in both daily top tens.',
+    } : buildContextStats(context),
     truncatedInput: truncatedMessages > 0,
     request: {
       ...requestSettings('chat'),
-      system: CHAT_SYSTEM_PROMPT,
+      ...(prep ? { max_tokens: 680 } : {}),
+      system: prep ? PREP_SYSTEM : CHAT_SYSTEM_PROMPT,
       messages: requestMessages,
     },
   };

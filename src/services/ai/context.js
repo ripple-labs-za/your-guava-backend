@@ -270,7 +270,7 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       .lean(),
     Forecast.find({ cafeId, date: { $gte: today, $lt: forecastRangeEnd } })
       .sort({ date: 1 })
-      .select('date totalPredictedRevenue signals accuracy availability.status availability.scheduleSource items.itemName items.predictedQty')
+      .select('date totalPredictedRevenue signals accuracy availability.status availability.scheduleSource trainingData.staleDays items.itemName items.predictedQty')
       .lean(),
     Event.find({ cafeId, date: { $gte: today, $lt: eventRangeEnd } })
       .sort({ date: 1 })
@@ -377,6 +377,8 @@ const buildBusinessContext = async ({ cafeId, orgId, authorizedCafeIds }) => {
       date: zonedDateKey(forecast.date, activeTimezone),
       dayOfWeek: weekdayForKey(zonedDateKey(forecast.date, activeTimezone)),
       relativeDay: relativeDayLabel(zonedDateKey(forecast.date, activeTimezone), todayKey),
+      status: forecast.availability?.status,
+      staleDays: forecast.trainingData?.staleDays,
       totalPredictedRevenue: forecast.totalPredictedRevenue,
       topItems: (forecast.items || [])
         .slice()

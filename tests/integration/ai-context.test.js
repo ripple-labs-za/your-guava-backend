@@ -366,7 +366,7 @@ describe('Ask Guava business context', () => {
     // PL-03: availability.status and scheduleSource become the countsTowardAccuracy flag beside accuracy.
     expect(Object.keys(find.mock.results[0].value.projection()).sort()).toEqual([
       'accuracy', 'availability.scheduleSource', 'availability.status', 'date', 'items.itemName', 'items.predictedQty',
-      'signals', 'totalPredictedRevenue',
+      'signals', 'totalPredictedRevenue', 'trainingData.staleDays',
     ]);
   });
 
